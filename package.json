@@ -1,6 +1,6 @@
 {
   "name": "wa-power-suite",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "private": true,
   "description": "Extensão Chrome e Firefox (MV3) para WhatsApp Web com privacidade, customizações, botões avançados, IA, exportação e atualização fora da loja.",
   "type": "module",
@@ -14,6 +14,7 @@
     "version:major": "node scripts/bump-version.mjs --type=major",
     "package": "node scripts/bump-version.mjs --type=patch && node scripts/build.mjs && node scripts/package-release.mjs",
     "package:no-bump": "node scripts/build.mjs && node scripts/package-release.mjs",
+    "crx:keygen": "node scripts/generate-crx-key.mjs",
     "test": "vitest run"
   },
   "dependencies": {

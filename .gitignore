@@ -15,3 +15,7 @@ Thumbs.db
 # Local environment & secrets
 .env
 .env.*
+
+# CRX signing keys (NEVER commit)
+.keys/
+*.pem

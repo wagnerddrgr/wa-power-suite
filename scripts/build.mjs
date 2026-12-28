@@ -20,6 +20,9 @@ if (!buildChrome && !buildFirefox) {
 }
 
 const viteTarget = ['chrome114', 'firefox128'];
+const DEFAULT_REPO = 'wagnerddrgr/wa-power-suite';
+const DEFAULT_CHROME_UPDATE_URL = `https://github.com/${DEFAULT_REPO}/releases/latest/download/updates.xml`;
+const DEFAULT_FIREFOX_UPDATE_URL = `https://github.com/${DEFAULT_REPO}/releases/latest/download/firefox-updates.json`;
 
 if (!fs.existsSync(path.join(iconsDir, 'icon-128.png'))) {
   execFileSync(process.execPath, [path.join(root, 'scripts', 'generate-icons.mjs')], {
@@ -54,12 +57,19 @@ function buildFirefoxManifest(baseManifest) {
     }
   };
 
+  // Firefox uses browser_specific_settings.gecko.update_url, not top-level update_url
+  delete manifest.update_url;
+
   const gecko = {
     id: process.env.FIREFOX_EXTENSION_ID || 'wa-power-suite@local.extension',
     strict_min_version: '128.0'
   };
-  if (process.env.FIREFOX_UPDATE_URL && process.env.FIREFOX_UPDATE_URL.startsWith('https://')) {
-    gecko.update_url = process.env.FIREFOX_UPDATE_URL;
+  const firefoxUpdateUrl =
+    process.env.FIREFOX_UPDATE_URL === 'none'
+      ? ''
+      : process.env.FIREFOX_UPDATE_URL || DEFAULT_FIREFOX_UPDATE_URL;
+  if (firefoxUpdateUrl && firefoxUpdateUrl.startsWith('https://')) {
+    gecko.update_url = firefoxUpdateUrl;
   }
 
   manifest.browser_specific_settings = { gecko };
@@ -231,6 +241,13 @@ const baseManifest = JSON.parse(
 if (buildChrome) {
   const chromeManifest = structuredClone(baseManifest);
   chromeManifest.version = pkg.version;
+  const chromeUpdateUrl =
+    process.env.CHROME_UPDATE_URL === 'none'
+      ? ''
+      : process.env.CHROME_UPDATE_URL || DEFAULT_CHROME_UPDATE_URL;
+  if (chromeUpdateUrl && chromeUpdateUrl.startsWith('https://')) {
+    chromeManifest.update_url = chromeUpdateUrl;
+  }
   fs.writeFileSync(
     path.join(distDir, 'manifest.json'),
     JSON.stringify(chromeManifest, null, 2),

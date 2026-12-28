@@ -71,6 +71,9 @@ jobs:
       - name: Typecheck, build, package & test
         env:
           UPDATE_BASE_URL: "https://github.com/${{ github.repository }}/releases/download/${{ steps.ver.outputs.tag }}"
+          CHROME_UPDATE_URL: "https://github.com/${{ github.repository }}/releases/latest/download/updates.xml"
+          FIREFOX_UPDATE_URL: "https://github.com/${{ github.repository }}/releases/latest/download/firefox-updates.json"
+          CRX_PRIVATE_KEY: ${{ secrets.CRX_PRIVATE_KEY }}
         run: |
           npm run typecheck
           npm run package:no-bump

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { verifyCrx3 } from '../scripts/crx3.mjs';
 
 const root = process.cwd();
 const distDir = path.join(root, 'dist');
@@ -16,6 +17,7 @@ describe('build artifacts', () => {
 
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.version).toBe(pkg.version);
+    expect(manifest.update_url).toMatch(/^https:\/\/.*updates\.xml$/);
 
     const requiredFiles = [
       manifest.background.service_worker,
@@ -40,8 +42,12 @@ describe('build artifacts', () => {
 
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.version).toBe(pkg.version);
+    expect(manifest.update_url).toBeUndefined();
     expect(manifest.browser_specific_settings?.gecko?.id).toBeTruthy();
     expect(manifest.browser_specific_settings?.gecko?.strict_min_version).toBe('128.0');
+    expect(manifest.browser_specific_settings?.gecko?.update_url).toMatch(
+      /^https:\/\/.*firefox-updates\.json$/
+    );
     expect(manifest.background?.scripts).toEqual(['background.js']);
     expect(manifest.background?.service_worker).toBeUndefined();
     expect(manifest.sidebar_action?.default_panel).toBe('sidepanel.html');
@@ -107,6 +113,24 @@ describe('build artifacts', () => {
     expect(ffUpdates.addons?.[ffId]?.updates?.[0]?.update_link).toContain(
       `wa-power-suite-v${pkg.version}-firefox.xpi`
     );
+    expect(ffUpdates.addons?.[ffId]?.updates?.[0]?.update_hash).toMatch(/^sha256:[a-f0-9]{64}$/);
+
+    const crxPath = path.join(releaseDir, `wa-power-suite-v${pkg.version}.crx`);
+    if (fs.existsSync(crxPath)) {
+      const crxCheck = verifyCrx3(fs.readFileSync(crxPath));
+      expect(crxCheck.valid).toBe(true);
+      expect(crxCheck.extensionId).toMatch(/^[a-p]{32}$/);
+
+      const xmlContent = fs.readFileSync(xmlPath, 'utf8');
+      expect(xmlContent).toContain(`appid='${crxCheck.extensionId}'`);
+
+      const linuxScript = path.join(releaseDir, 'instalar-autoupdate-chrome-linux.sh');
+      const winReg = path.join(releaseDir, 'instalar-autoupdate-chrome-windows.reg');
+      expect(fs.existsSync(linuxScript)).toBe(true);
+      expect(fs.existsSync(winReg)).toBe(true);
+      expect(fs.readFileSync(linuxScript, 'utf8')).toContain(crxCheck.extensionId);
+      expect(fs.readFileSync(winReg, 'utf8')).toContain(crxCheck.extensionId);
+    }
   });
 
   it('keeps version synchronized across package, manifests, docs and release metadata', () => {
