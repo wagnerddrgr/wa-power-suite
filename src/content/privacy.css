@@ -1,0 +1,455 @@
+/* WA Power Suite - Privacy Blur, Call Blocking, Wallpaper & Native Button Styles */
+
+/* 1. Desfocar os Nomes dos Contatos */
+html[data-wap-blur-names="true"] #pane-side [role="listitem"] span[dir="auto"][title],
+html[data-wap-blur-names="true"] #pane-side [data-testid="cell-frame-title"] span,
+html[data-wap-blur-names="true"] #main header span[dir="auto"],
+html[data-wap-blur-names="true"] #main header span[title] {
+  filter: blur(6px);
+  transition: filter 0.16s ease;
+}
+
+html[data-wap-blur-names="true"] #pane-side [role="listitem"]:hover span[dir="auto"][title],
+html[data-wap-blur-names="true"] #pane-side [role="listitem"]:hover [data-testid="cell-frame-title"] span,
+html[data-wap-blur-names="true"] #main header:hover span[dir="auto"],
+html[data-wap-blur-names="true"] #main header:hover span[title] {
+  filter: blur(0px);
+}
+
+/* 2. Desfocar as Fotos dos Contatos */
+html[data-wap-blur-photos="true"] #pane-side img,
+html[data-wap-blur-photos="true"] #main header img,
+html[data-wap-blur-photos="true"] #main [data-testid="msg-container"] img[src*="pps.whatsapp.net"] {
+  filter: blur(8px);
+  transition: filter 0.16s ease;
+}
+
+html[data-wap-blur-photos="true"] #pane-side [role="listitem"]:hover img,
+html[data-wap-blur-photos="true"] #main header:hover img {
+  filter: blur(0px);
+}
+
+/* 3. Desfocar as Mensagens Recentes (lista lateral) */
+html[data-wap-blur-recent="true"] #pane-side [data-testid="last-msg-status"],
+html[data-wap-blur-recent="true"] #pane-side [data-testid="cell-frame-secondary"],
+html[data-wap-blur-recent="true"] #pane-side [role="listitem"] span[dir="ltr"],
+html[data-wap-blur-recent="true"] #pane-side [role="listitem"] [title]:not([data-testid="cell-frame-title"] *) {
+  filter: blur(6px);
+  transition: filter 0.16s ease;
+}
+
+html[data-wap-blur-recent="true"] #pane-side [role="listitem"]:hover [data-testid="last-msg-status"],
+html[data-wap-blur-recent="true"] #pane-side [role="listitem"]:hover [data-testid="cell-frame-secondary"],
+html[data-wap-blur-recent="true"] #pane-side [role="listitem"]:hover span[dir="ltr"],
+html[data-wap-blur-recent="true"] #pane-side [role="listitem"]:hover [title] {
+  filter: blur(0px);
+}
+
+/* 4. Desfocar as Mensagens das Conversas */
+html[data-wap-blur-messages="true"] #main [data-testid="msg-container"],
+html[data-wap-blur-messages="true"] #main [data-id] .copyable-text,
+html[data-wap-blur-messages="true"] #main [data-id] audio,
+html[data-wap-blur-messages="true"] #main [data-id] video,
+html[data-wap-blur-messages="true"] #main [data-id] img[src^="blob:"] {
+  filter: blur(7px);
+  transition: filter 0.16s ease;
+}
+
+html[data-wap-blur-messages="true"] #main [data-testid="msg-container"]:hover,
+html[data-wap-blur-messages="true"] #main [data-id]:hover .copyable-text,
+html[data-wap-blur-messages="true"] #main [data-id]:hover audio,
+html[data-wap-blur-messages="true"] #main [data-id]:hover video,
+html[data-wap-blur-messages="true"] #main [data-id]:hover img[src^="blob:"] {
+  filter: blur(0px);
+}
+
+/* 5. Desfocar o campo de composição de mensagens */
+html[data-wap-blur-composer="true"] #main footer div[contenteditable="true"] {
+  filter: blur(5px);
+  transition: filter 0.16s ease;
+}
+
+html[data-wap-blur-composer="true"] #main footer:hover div[contenteditable="true"],
+html[data-wap-blur-composer="true"] #main footer:focus-within div[contenteditable="true"] {
+  filter: blur(0px);
+}
+
+/* 6. Desativar chamadas de áudio e vídeo no cabeçalho */
+html[data-wap-disable-calls="true"] #main header [data-icon="video-call"],
+html[data-wap-disable-calls="true"] #main header [data-icon="audio-call"],
+html[data-wap-disable-calls="true"] #main header [data-icon="call"],
+html[data-wap-disable-calls="true"] #main header [data-icon="ic-video-call"],
+html[data-wap-disable-calls="true"] #main header [data-icon="ic-call"],
+html[data-wap-disable-calls="true"] #main header button[aria-label*="chamada" i],
+html[data-wap-disable-calls="true"] #main header button[aria-label*="ligação" i],
+html[data-wap-disable-calls="true"] #main header button[aria-label*="Video call" i],
+html[data-wap-disable-calls="true"] #main header button[aria-label*="Voice call" i] {
+  display: none !important;
+}
+
+html[data-wap-disable-calls="true"] #main header button:has([data-icon="video-call"]),
+html[data-wap-disable-calls="true"] #main header button:has([data-icon="audio-call"]),
+html[data-wap-disable-calls="true"] #main header button:has([data-icon="call"]),
+html[data-wap-disable-calls="true"] #main header button:has([data-icon="ic-video-call"]),
+html[data-wap-disable-calls="true"] #main header button:has([data-icon="ic-call"]) {
+  display: none !important;
+}
+
+/* 7. Papel de parede personalizado da conversa */
+html[data-wap-wallpaper="true"] #main {
+  position: relative;
+}
+
+html[data-wap-wallpaper="true"] #main::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: var(--wap-wallpaper-url);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: var(--wap-wallpaper-fit, cover);
+  opacity: var(--wap-wallpaper-opacity, 0.35);
+  filter: blur(var(--wap-wallpaper-blur, 0px));
+}
+
+html[data-wap-wallpaper="true"] #main > * {
+  position: relative;
+  z-index: 1;
+}
+
+html[data-wap-wallpaper="true"] #main [data-asset-chat-background-dark],
+html[data-wap-wallpaper="true"] #main [data-asset-chat-background-light] {
+  opacity: 0.15 !important;
+}
+
+/* 8. Botões nativos injetados (tema nativo do WhatsApp Web) */
+.wap-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 4px;
+  flex-shrink: 0;
+}
+
+.wap-footer-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  margin-left: 2px;
+  margin-right: 4px;
+  align-self: center;
+}
+
+.wap-native-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--icon, var(--panel-header-icon, #54656f));
+  font-family: system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+  user-select: none;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.wap-footer-inline .wap-native-btn {
+  width: 34px;
+  height: 34px;
+}
+
+.wap-native-btn svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+  pointer-events: none;
+}
+
+.wap-native-btn:hover {
+  background-color: rgba(11, 20, 26, 0.08);
+  color: var(--icon-strong, #111b21);
+}
+
+.wap-native-btn:active {
+  transform: scale(0.92);
+}
+
+html[data-wap-theme="dark"] .wap-native-btn,
+.dark .wap-native-btn,
+body.dark .wap-native-btn {
+  color: var(--icon, var(--panel-header-icon, #aebac1));
+}
+
+html[data-wap-theme="dark"] .wap-native-btn:hover,
+.dark .wap-native-btn:hover,
+body.dark .wap-native-btn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #e9edef;
+}
+
+.wap-side-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  margin-right: 4px;
+  flex-shrink: 0;
+  align-self: center;
+}
+
+.wap-brand-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 28px;
+  padding: 0 9px;
+  margin-left: 4px;
+  border: none;
+  border-radius: 9999px;
+  background: #00a884;
+  color: #ffffff;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  transition: background-color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+}
+
+.wap-brand-btn svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.wap-brand-btn:hover {
+  background: #008f72;
+  box-shadow: 0 2px 6px rgba(0, 168, 132, 0.35);
+}
+
+.wap-brand-btn:active {
+  transform: scale(0.95);
+}
+
+html[data-wap-theme="dark"] .wap-brand-btn,
+.dark .wap-brand-btn,
+body.dark .wap-brand-btn {
+  background: #00a884;
+  color: #ffffff;
+}
+
+html[data-wap-theme="dark"] .wap-brand-btn:hover,
+.dark .wap-brand-btn:hover,
+body.dark .wap-brand-btn:hover {
+  background: #00c49a;
+  color: #111b21;
+}
+
+.wap-vault-btn {
+  position: relative;
+}
+
+.wap-vault-badge {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 9999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.wap-msg-action-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  opacity: 0.85;
+  transition: opacity 0.15s ease;
+}
+
+.wap-msg-action-bar:hover {
+  opacity: 1;
+}
+
+.wap-msg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  border: 1px solid rgba(11, 20, 26, 0.12);
+  background: rgba(11, 20, 26, 0.04);
+  color: var(--icon, #54656f);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.wap-msg-chip svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+  pointer-events: none;
+}
+
+.wap-msg-chip:hover {
+  background: rgba(11, 20, 26, 0.1);
+  color: #111b21;
+}
+
+html[data-wap-theme="dark"] .wap-msg-chip,
+.dark .wap-msg-chip,
+body.dark .wap-msg-chip {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--icon, #aebac1);
+}
+
+html[data-wap-theme="dark"] .wap-msg-chip:hover,
+.dark .wap-msg-chip:hover,
+body.dark .wap-msg-chip:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #e9edef;
+}
+
+.wap-inline-card {
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border-left: 3px solid #00a884;
+  background: rgba(0, 168, 132, 0.1);
+  color: #111b21;
+  font-size: 12.5px;
+  line-height: 1.4;
+  font-family: system-ui, -apple-system, sans-serif;
+  max-width: 440px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+html[data-wap-theme="dark"] .wap-inline-card,
+.dark .wap-inline-card,
+body.dark .wap-inline-card {
+  color: #e9edef;
+  background: rgba(0, 168, 132, 0.16);
+}
+
+.wap-inline-card-recovered {
+  border-left-color: #ef4444;
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.wap-inline-card-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #008069;
+  margin-bottom: 3px;
+}
+
+html[data-wap-theme="dark"] .wap-inline-card-title {
+  color: #5eead4;
+}
+
+.wap-inline-card-recovered .wap-inline-card-title {
+  color: #dc2626;
+}
+
+html[data-wap-theme="dark"] .wap-inline-card-recovered .wap-inline-card-title {
+  color: #fca5a5;
+}
+
+.wap-status-dl-btn {
+  position: fixed;
+  top: 20px;
+  right: 88px;
+  z-index: 99999;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: #00a884;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.wap-status-dl-btn:hover {
+  background: #008069;
+}
+
+/* 9. Item "Traduzir mensagem" no menu de contexto nativo do WhatsApp Web */
+.wap-ctx-menu-item {
+  list-style: none;
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 14.5px;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--primary, #111b21);
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.12s ease;
+  white-space: nowrap;
+}
+
+.wap-ctx-menu-item svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  opacity: 1;
+  pointer-events: none;
+}
+
+.wap-ctx-menu-item:hover {
+  background-color: var(--dropdown-background-hover, #f5f6f6);
+}
+
+html[data-wap-theme="dark"] .wap-ctx-menu-item,
+.dark .wap-ctx-menu-item,
+body.dark .wap-ctx-menu-item {
+  color: var(--primary, #e9edef);
+}
+
+html[data-wap-theme="dark"] .wap-ctx-menu-item:hover,
+.dark .wap-ctx-menu-item:hover,
+body.dark .wap-ctx-menu-item:hover {
+  background-color: var(--dropdown-background-hover, #182229);
+}

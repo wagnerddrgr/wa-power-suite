@@ -1,0 +1,1130 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Como Instalar o WA Power Suite — Chrome e Firefox</title>
+    <style>
+      :root {
+        --bg: #f0f2f5;
+        --surface: #ffffff;
+        --surface-alt: #f7f8fa;
+        --text: #111b21;
+        --muted: #54656f;
+        --border: #e1e6ea;
+        --accent: #00a884;
+        --accent-dark: #008069;
+        --accent-soft: #d9fdd3;
+        --accent-ink: #005c4b;
+        --warn-bg: #fff8e6;
+        --warn-border: #f5c962;
+        --warn-ink: #7a5200;
+        --danger-bg: #fef2f2;
+        --danger-border: #fca5a5;
+        --danger-ink: #991b1b;
+        --code-bg: #eef2f5;
+        --shadow: 0 6px 24px rgba(11, 20, 26, 0.08);
+      }
+
+      html[data-theme="dark"] {
+        --bg: #111b21;
+        --surface: #202c33;
+        --surface-alt: #182229;
+        --text: #e9edef;
+        --muted: #8696a0;
+        --border: #2a3942;
+        --accent: #00a884;
+        --accent-dark: #00c49a;
+        --accent-soft: rgba(0, 168, 132, 0.16);
+        --accent-ink: #6ee7b7;
+        --warn-bg: rgba(245, 158, 11, 0.12);
+        --warn-border: rgba(245, 158, 11, 0.4);
+        --warn-ink: #fcd34d;
+        --danger-bg: rgba(239, 68, 68, 0.12);
+        --danger-border: rgba(239, 68, 68, 0.4);
+        --danger-ink: #fca5a5;
+        --code-bg: #111b21;
+        --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.55;
+      }
+
+      .hero {
+        background: linear-gradient(135deg, #008069 0%, #00a884 100%);
+        color: #ffffff;
+        padding: 36px 20px 44px;
+      }
+
+      html[data-theme="dark"] .hero {
+        background: linear-gradient(135deg, #0b3d35 0%, #006d59 100%);
+      }
+
+      .hero-inner {
+        max-width: 900px;
+        margin: 0 auto;
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+
+      .brand-icon {
+        width: 52px;
+        height: 52px;
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.18);
+        display: grid;
+        place-items: center;
+        flex-shrink: 0;
+      }
+
+      .hero h1 {
+        margin: 0;
+        font-size: 26px;
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+      }
+
+      .hero p {
+        margin: 6px 0 0;
+        font-size: 14.5px;
+        opacity: 0.92;
+        max-width: 600px;
+      }
+
+      .hero-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 8px 14px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        font-size: 13px;
+        font-weight: 600;
+        font-family: inherit;
+        cursor: pointer;
+        text-decoration: none;
+        transition: opacity 0.15s ease, transform 0.1s ease, background 0.15s ease;
+      }
+
+      .btn:active {
+        transform: scale(0.97);
+      }
+
+      .btn-glass {
+        background: rgba(255, 255, 255, 0.18);
+        color: #ffffff;
+        border-color: rgba(255, 255, 255, 0.28);
+      }
+
+      .btn-glass:hover {
+        background: rgba(255, 255, 255, 0.28);
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        color: #ffffff;
+      }
+
+      .btn-primary:hover {
+        background: var(--accent-dark);
+      }
+
+      .btn-outline {
+        background: var(--surface);
+        color: var(--text);
+        border-color: var(--border);
+      }
+
+      .btn-outline:hover {
+        background: var(--surface-alt);
+      }
+
+      .container {
+        max-width: 900px;
+        margin: -24px auto 48px;
+        padding: 0 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 22px 24px;
+        box-shadow: var(--shadow);
+      }
+
+      .progress-bar-wrap {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+
+      .progress-track {
+        flex: 1;
+        min-width: 180px;
+        height: 10px;
+        background: var(--surface-alt);
+        border-radius: 9999px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+      }
+
+      .progress-fill {
+        height: 100%;
+        width: 0%;
+        background: var(--accent);
+        border-radius: 9999px;
+        transition: width 0.25s ease;
+      }
+
+      .progress-label {
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--accent-ink);
+        white-space: nowrap;
+      }
+
+      .step {
+        display: flex;
+        gap: 18px;
+        align-items: flex-start;
+      }
+
+      .step-num {
+        width: 36px;
+        height: 36px;
+        border-radius: 9999px;
+        background: var(--accent);
+        color: #ffffff;
+        font-weight: 800;
+        font-size: 16px;
+        display: grid;
+        place-items: center;
+        flex-shrink: 0;
+        margin-top: 2px;
+      }
+
+      .step-done .step-num {
+        background: #10b981;
+      }
+
+      .step-body {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .step-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+
+      .step h2 {
+        margin: 0;
+        font-size: 18px;
+        line-height: 1.3;
+      }
+
+      .step-check {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--muted);
+        cursor: pointer;
+        user-select: none;
+        padding: 4px 10px;
+        border-radius: 9999px;
+        background: var(--surface-alt);
+        border: 1px solid var(--border);
+      }
+
+      .step-check input {
+        accent-color: var(--accent);
+        cursor: pointer;
+      }
+
+      .step p {
+        margin: 8px 0 10px;
+        color: var(--text);
+        font-size: 14.5px;
+      }
+
+      .step ul, .step ol {
+        margin: 6px 0 12px;
+        padding-left: 20px;
+        font-size: 14px;
+      }
+
+      .step li {
+        margin-bottom: 5px;
+      }
+
+      code {
+        background: var(--code-bg);
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        padding: 1px 6px;
+        font-size: 13px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      }
+
+      .copy-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin: 10px 0 12px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: var(--surface-alt);
+        border: 1px solid var(--border);
+      }
+
+      .copy-row code {
+        flex: 1;
+        min-width: 180px;
+        border: none;
+        background: transparent;
+        font-size: 14px;
+        font-weight: 700;
+        padding: 2px 4px;
+      }
+
+      .callout {
+        border-radius: 10px;
+        padding: 12px 14px;
+        font-size: 13.5px;
+        margin: 12px 0 4px;
+        border: 1px solid var(--border);
+        background: var(--surface-alt);
+      }
+
+      .callout-warn {
+        background: var(--warn-bg);
+        border-color: var(--warn-border);
+        color: var(--warn-ink);
+      }
+
+      .callout-tip {
+        background: var(--accent-soft);
+        border-color: rgba(0, 168, 132, 0.35);
+        color: var(--accent-ink);
+      }
+
+      .callout-danger {
+        background: var(--danger-bg);
+        border-color: var(--danger-border);
+        color: var(--danger-ink);
+      }
+
+      .os-tabs {
+        display: flex;
+        gap: 6px;
+        margin: 10px 0 8px;
+        flex-wrap: wrap;
+      }
+
+      .os-tab {
+        padding: 6px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--surface-alt);
+        color: var(--muted);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .os-tab.active {
+        background: var(--accent);
+        color: #ffffff;
+        border-color: var(--accent);
+      }
+
+      .os-panel {
+        display: none;
+        padding: 12px 14px;
+        border-radius: 10px;
+        background: var(--surface-alt);
+        border: 1px solid var(--border);
+        font-size: 13.5px;
+      }
+
+      .os-panel.active {
+        display: block;
+      }
+
+      /* Mockups visuais inline */
+      .mockup {
+        margin: 12px 0 4px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--surface-alt);
+        overflow: hidden;
+        font-size: 12.5px;
+      }
+
+      .mockup-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 14px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .mockup-pill-btn {
+        display: inline-flex;
+        align-items: center;
+        padding: 5px 12px;
+        border-radius: 9999px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: #1a73e8;
+        font-weight: 600;
+        font-size: 12px;
+      }
+
+      html[data-theme="dark"] .mockup-pill-btn {
+        color: #8ab4f8;
+      }
+
+      .mockup-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .switch {
+        width: 34px;
+        height: 18px;
+        border-radius: 9999px;
+        background: #1a73e8;
+        position: relative;
+        display: inline-block;
+      }
+
+      .switch::after {
+        content: "";
+        position: absolute;
+        top: 2px;
+        right: 2px;
+        width: 14px;
+        height: 14px;
+        border-radius: 9999px;
+        background: #ffffff;
+      }
+
+      .folder-tree {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 12.5px;
+        padding: 12px 14px;
+        background: var(--code-bg);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        line-height: 1.7;
+        overflow-x: auto;
+      }
+
+      .folder-tree .highlight {
+        color: var(--accent-ink);
+        font-weight: 700;
+      }
+
+      .section-title {
+        margin: 0 0 12px;
+        font-size: 18px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      details {
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--surface-alt);
+        padding: 10px 14px;
+        margin-bottom: 8px;
+      }
+
+      details:last-child {
+        margin-bottom: 0;
+      }
+
+      summary {
+        font-weight: 600;
+        font-size: 14px;
+        cursor: pointer;
+        list-style-position: inside;
+      }
+
+      details p {
+        margin: 8px 0 2px;
+        font-size: 13.5px;
+        color: var(--muted);
+      }
+
+      .footer {
+        text-align: center;
+        font-size: 12.5px;
+        color: var(--muted);
+        padding: 8px 0 28px;
+      }
+
+      @media print {
+        .hero-actions, .step-check, .btn {
+          display: none !important;
+        }
+        body {
+          background: #ffffff !important;
+          color: #111b21 !important;
+        }
+        .card {
+          box-shadow: none !important;
+          break-inside: avoid;
+        }
+      }
+
+      .browser-switcher {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+
+      .browser-tab {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 12px 14px;
+        border-radius: 10px;
+        border: 2px solid var(--border);
+        background: var(--surface-alt);
+        color: var(--muted);
+        font-size: 14px;
+        font-weight: 700;
+        font-family: inherit;
+        cursor: pointer;
+        transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+      }
+
+      .browser-tab:hover {
+        color: var(--text);
+        border-color: var(--accent);
+      }
+
+      .browser-tab.active {
+        background: var(--accent-soft);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+
+      .browser-panel {
+        display: none;
+        flex-direction: column;
+        gap: 18px;
+      }
+
+      .browser-panel.active {
+        display: flex;
+      }
+
+      @media (max-width: 600px) {
+        .browser-switcher {
+          grid-template-columns: 1fr;
+        }
+        .step {
+          flex-direction: column;
+          gap: 10px;
+        }
+        .card {
+          padding: 18px 16px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="hero">
+      <div class="hero-inner">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              <path d="M13 7l-4 6h4l-2 5 5-7h-4l1-4z"/>
+            </svg>
+          </div>
+          <div>
+            <h1>Como instalar o WA Power Suite</h1>
+            <p>Guia passo a passo para instalar a extensão no <strong>Google Chrome</strong> (Edge / Brave) via <strong>.zip</strong> ou no <strong>Mozilla Firefox 128+</strong> via <strong>.xpi</strong>.</p>
+          </div>
+        </div>
+        <div class="hero-actions">
+          <button type="button" class="btn btn-glass" id="themeBtn" title="Alternar tema claro/escuro">
+            <span id="themeLabel">Tema escuro</span>
+          </button>
+          <button type="button" class="btn btn-glass" onclick="window.print()">Imprimir / PDF</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Seletor de navegador + Progresso -->
+      <section class="card">
+        <div class="browser-switcher" role="tablist" aria-label="Escolha seu navegador">
+          <button type="button" class="browser-tab active" data-browser="chrome" role="tab" aria-selected="true">
+            Google Chrome / Edge / Brave (.zip)
+          </button>
+          <button type="button" class="browser-tab" data-browser="firefox" role="tab" aria-selected="false">
+            Mozilla Firefox 128+ (.xpi)
+          </button>
+        </div>
+        <div class="progress-bar-wrap" style="margin-top: 16px;">
+          <div class="progress-track" aria-label="Progresso da instalação">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+          <div class="progress-label" id="progressLabel">0 de 6 passos concluídos</div>
+        </div>
+        <div class="callout callout-warn" id="introCallout" style="margin-top: 14px;">
+          <strong>Antes de começar:</strong> esta extensão é instalada fora da Chrome Web Store (modo desenvolvedor). Você levará cerca de <strong>2 minutos</strong> e não precisa instalar nenhum programa extra.
+        </div>
+      </section>
+
+      <div class="browser-panel active" data-browser-panel="chrome">
+      <!-- Passo 1 -->
+      <section class="card step" data-step="1">
+        <div class="step-num">1</div>
+        <div class="step-body">
+          <div class="step-header">
+            <h2>Extraia o arquivo <code>.zip</code> em uma pasta fixa</h2>
+            <label class="step-check"><input type="checkbox" data-check="1" /> Concluído</label>
+          </div>
+          <p>
+            Escolha um local permanente no seu computador (por exemplo, <code>Documentos\Extensoes\WA-Power-Suite</code>) e extraia todo o conteúdo do arquivo <code>wa-power-suite-v1.0.3.zip</code> lá dentro.
+          </p>
+
+          <div class="os-tabs" role="tablist">
+            <button type="button" class="os-tab active" data-os="windows">Windows</button>
+            <button type="button" class="os-tab" data-os="macos">macOS</button>
+            <button type="button" class="os-tab" data-os="linux">Linux</button>
+          </div>
+          <div class="os-panel active" data-panel="windows">
+            Clique com o <strong>botão direito</strong> no arquivo <code>.zip</code> → <strong>Extrair Tudo...</strong> → escolha uma pasta fixa (ex.: <code>C:\Users\SeuUsuario\Documents\WA-Power-Suite</code>) → clique em <strong>Extrair</strong>.
+          </div>
+          <div class="os-panel" data-panel="macos">
+            Dê <strong>duplo clique</strong> no arquivo <code>.zip</code>. Mova a pasta criada para um local fixo (ex.: <code>Documentos/WA-Power-Suite</code>).
+          </div>
+          <div class="os-panel" data-panel="linux">
+            Clique com o botão direito no <code>.zip</code> → <strong>Extrair aqui</strong>, ou execute no terminal:<br />
+            <code>unzip wa-power-suite-v1.0.3.zip -d ~/WA-Power-Suite</code>
+          </div>
+
+          <p style="margin-top: 12px;">Confira se a pasta extraída contém os arquivos diretamente assim:</p>
+          <div class="folder-tree">
+            📁 WA-Power-Suite/<br />
+            ├── <span class="highlight">manifest.json</span> &nbsp;← arquivo obrigatório que identifica a extensão<br />
+            ├── background.js<br />
+            ├── content.js<br />
+            ├── early.js<br />
+            ├── injected.js<br />
+            ├── popup.html<br />
+            ├── sidepanel.html<br />
+            ├── privacy.css<br />
+            ├── 📁 assets/<br />
+            └── 📁 icons/
+          </div>
+
+          <div class="callout callout-danger">
+            <strong>Importante:</strong> <u>não apague nem mova</u> essa pasta depois de instalar. O Chrome lê a extensão diretamente dela sempre que você abre o navegador.
+          </div>
+        </div>
+      </section>
+
+      <!-- Passo 2 -->
+      <section class="card step" data-step="2">
+        <div class="step-num">2</div>
+        <div class="step-body">
+          <div class="step-header">
+            <h2>Abra a página de Extensões do Chrome</h2>
+            <label class="step-check"><input type="checkbox" data-check="2" /> Concluído</label>
+          </div>
+          <p>Copie o endereço abaixo, cole na barra de endereços do Chrome e pressione <strong>Enter</strong>:</p>
+          <div class="copy-row">
+            <code id="extUrl">chrome://extensions</code>
+            <button type="button" class="btn btn-primary" data-copy="extUrl">Copiar endereço</button>
+          </div>
+          <p style="font-size: 13.5px; color: var(--muted); margin-top: 4px;">
+            Alternativa pelo menu: clique nos <strong>três pontinhos (⋮)</strong> no canto superior direito do Chrome → <strong>Extensões</strong> → <strong>Gerenciar extensões</strong>.
+          </p>
+          <div class="callout callout-tip">
+            <strong>Usa outro navegador Chromium?</strong>
+            <br />• Microsoft Edge: <code>edge://extensions</code>
+            <br />• Brave: <code>brave://extensions</code>
+          </div>
+        </div>
+      </section>
+
+      <!-- Passo 3 -->
+      <section class="card step" data-step="3">
+        <div class="step-num">3</div>
+        <div class="step-body">
+          <div class="step-header">
+            <h2>Ative o "Modo do desenvolvedor"</h2>
+            <label class="step-check"><input type="checkbox" data-check="3" /> Concluído</label>
+          </div>
+          <p>No canto <strong>superior direito</strong> da página de extensões, clique na chave <strong>Modo do desenvolvedor</strong> para deixá-la ligada (azul).</p>
+          <div class="mockup" aria-label="Exemplo visual da barra de extensões">
+            <div class="mockup-bar">
+              <strong style="font-size: 13.5px;">Extensões</strong>
+              <span class="mockup-toggle">Modo do desenvolvedor <span class="switch"></span></span>
+            </div>
+            <div style="padding: 10px 14px; display: flex; gap: 8px; flex-wrap: wrap;">
+              <span class="mockup-pill-btn">Carregar sem compactação</span>
+              <span class="mockup-pill-btn" style="opacity: 0.55;">Compactar extensão</span>
+              <span class="mockup-pill-btn" style="opacity: 0.55;">Atualizar</span>
+            </div>
+          </div>
+          <p style="font-size: 13px; color: var(--muted);">Assim que ativar, três novos botões aparecerão logo abaixo da barra superior.</p>
+        </div>
+      </section>
+
+      <!-- Passo 4 -->
+      <section class="card step" data-step="4">
+        <div class="step-num">4</div>
+        <div class="step-body">
+          <div class="step-header">
+            <h2>Carregue a pasta da extensão</h2>
+            <label class="step-check"><input type="checkbox" data-check="4" /> Concluído</label>
+          </div>
+          <ol>
+            <li>Clique no botão <strong>Carregar sem compactação</strong> (em inglês: <em>Load unpacked</em>).</li>
+            <li>Na janela que abrir, navegue até a pasta onde você extraiu o <code>.zip</code> no Passo 1.</li>
+            <li>Selecione a <strong>pasta que contém diretamente o arquivo <code>manifest.json</code></strong> e clique em <strong>Selecionar pasta</strong>.</li>
+          </ol>
+          <div class="callout callout-tip">
+            <strong>Pronto!</strong> O cartão <strong>WA Power Suite</strong> aparecerá na lista de extensões com a chave azul ativada.
+          </div>
+        </div>
+      </section>
+
+      <!-- Passo 5 -->
+      <section class="card step" data-step="5">
+        <div class="step-num">5</div>
+        <div class="step-body">
+          <div class="step-header">
+            <h2>Fixe o ícone e recarregue o WhatsApp Web</h2>
+            <label class="step-check"><input type="checkbox" data-check="5" /> Concluído</label>
+          </div>
+          <ol>
+            <li>Clique no ícone de <strong>quebra-cabeça</strong> no canto superior direito da barra do Chrome.</li>
+            <li>Localize <strong>WA Power Suite</strong> e clique no ícone de <strong>alfinete</strong> para deixá-lo sempre visível.</li>
+            <li>Abra <a href="https://web.whatsapp.com" target="_blank" rel="noreferrer" style="color: var(--accent-dark); font-weight: 600;">web.whatsapp.com</a> — se a aba já estiver aberta, pressione <strong>F5</strong> (ou Ctrl+R / Cmd+R) para recarregar.</li>
+          </ol>
+          <p style="font-size: 13.5px; color: var(--muted);">
+            Os ícones de <strong>Nova Conversa</strong>, <strong>Cofre de Apagadas</strong> e <strong>Gravações de Chamadas</strong> aparecerão ao lado da logo <em>WhatsApp</em>, antes do menu <code>⋮</code>, junto com o <strong>botão verde ⚡ WA</strong> — clique nele a qualquer momento para abrir as <strong>configurações da extensão</strong> sem precisar procurar o ícone na barra do navegador. Os botões de <strong>IA</strong>, <strong>Respostas Rápidas</strong> e <strong>Curtir</strong> ficarão dentro da barra de mensagem.
+          </p>
+        </div>
+      </section>
+
+      <!-- Passo 6 -->
+      <section class="card step" data-step="6">
+        <div class="step-num">6</div>
+        <div class="step-body">
+          <div class="step-header">
+            <h2>Configuração opcional de IA e Transcrição</h2>
+            <label class="step-check"><input type="checkbox" data-check="6" /> Concluído</label>
+          </div>
+          <p>
+            A tradução pelo Google Translate (disponível clicando com o botão direito na mensagem → <strong>Traduzir mensagem</strong>) já funciona <strong>sem nenhuma chave</strong>.
+          </p>
+          <p>Para ativar o <strong>Assistente de IA</strong> e a <strong>Transcrição de áudio/voz</strong>:</p>
+          <ol>
+            <li>Clique no ícone da extensão → aba <strong>Botões &amp; IA</strong>.</li>
+            <li>Escolha <strong>Google Gemini</strong> (recomendado) ou <strong>OpenAI</strong>.</li>
+            <li>Clique no link <strong>Criar chave no AI Studio</strong> (ou crie diretamente em <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" style="color: var(--accent-dark); font-weight: 600;">aistudio.google.com/apikey</a>), gere a chave e cole no campo <strong>API Key</strong>.</li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- Como atualizar -->
+      <section class="card">
+        <h2 class="section-title">Como atualizar quando receber um novo <code>.zip</code></h2>
+        <ol style="margin: 0; padding-left: 20px; font-size: 14px;">
+          <li style="margin-bottom: 6px;">Feche a aba do WhatsApp Web (opcional, mas recomendado).</li>
+          <li style="margin-bottom: 6px;">Extraia o novo <code>.zip</code> <strong>na mesma pasta fixa</strong> do Passo 1, escolhendo <strong>Substituir arquivos no destino</strong>.</li>
+          <li style="margin-bottom: 6px;">Abra <code>chrome://extensions</code>, encontre o cartão <strong>WA Power Suite</strong> e clique no ícone de <strong>Recarregar (↻)</strong>.</li>
+          <li>Abra o WhatsApp Web novamente (ou pressione <strong>F5</strong>).</li>
+        </ol>
+        <div class="callout callout-tip" style="margin-top: 12px;">
+          Suas configurações, respostas rápidas, tarefas, chaves de API e cofre local são <strong>mantidos automaticamente</strong> durante a atualização.
+        </div>
+      </section>
+
+      <!-- FAQ -->
+      <section class="card">
+        <h2 class="section-title">Solução de problemas comuns</h2>
+
+        <details>
+          <summary>Erro: "Arquivo de manifesto ausente ou ilegível" (manifest.json)</summary>
+          <p>Você provavelmente selecionou o arquivo <code>.zip</code> ou uma pasta externa que contém outra subpasta dentro. Extraia o <code>.zip</code> completamente e selecione a pasta onde o arquivo <code>manifest.json</code> aparece diretamente na raiz.</p>
+        </details>
+
+        <details>
+          <summary>Os botões não apareceram no WhatsApp Web depois de instalar</summary>
+          <p>Pressione <strong>F5</strong> na aba do WhatsApp Web para recarregar a página. Extensões recém-instaladas só são injetadas em abas abertas ou recarregadas após a instalação.</p>
+        </details>
+
+        <details>
+          <summary>A extensão sumiu ou mostrou erro após reiniciar o computador</summary>
+          <p>Isso acontece se a pasta extraída foi movida, renomeada ou excluída (ex.: se ficou na pasta Downloads e foi limpa). Extraia novamente em uma pasta fixa e carregue-a em <code>chrome://extensions</code>.</p>
+        </details>
+
+        <details>
+          <summary>O Chrome exibe um aviso sobre "extensões no modo desenvolvedor"</summary>
+          <p>É normal para qualquer extensão instalada fora da Chrome Web Store. Basta fechar o aviso (nunca clique em "Desativar" se quiser continuar usando).</p>
+        </details>
+
+        <details>
+          <summary>A transcrição de áudio diz que falta API Key</summary>
+          <p>Abra o ícone da extensão → aba <strong>Botões &amp; IA</strong> → cole sua chave do Google Gemini (criada em <code>aistudio.google.com/apikey</code>) ou da OpenAI.</p>
+        </details>
+      </section>
+      </div>
+
+      <!-- Painel Mozilla Firefox -->
+      <div class="browser-panel" data-browser-panel="firefox">
+        <!-- Firefox Passo 1 -->
+        <section class="card step" data-step="ff-1">
+          <div class="step-num">1</div>
+          <div class="step-body">
+            <div class="step-header">
+              <h2>Escolha o modo de instalação no Firefox (128+)</h2>
+              <label class="step-check"><input type="checkbox" data-check="ff-1" /> Concluído</label>
+            </div>
+            <p>O pacote do Firefox é o arquivo <code>wa-power-suite-v1.0.3-firefox.xpi</code>. Você tem duas opções fora da loja (AMO):</p>
+            <div class="callout callout-warn">
+              <strong>Opção A — Uso imediato no Firefox padrão (temporário):</strong> funciona em qualquer Firefox 128+ sem alterar configurações. Por política de segurança da Mozilla, extensões não assinadas carregadas como temporárias permanecem ativas <strong>até você fechar o navegador</strong>.
+            </div>
+            <div class="callout callout-tip" style="margin-top: 10px;">
+              <strong>Opção B — Instalação permanente sem loja:</strong> no <strong>Firefox Developer Edition</strong>, <strong>Nightly</strong> ou <strong>ESR</strong>, você pode desativar a exigência de assinatura em <code>about:config</code> (<code>xpinstall.signatures.required</code> = <code>false</code>) e instalar o <code>.xpi</code> de forma permanente. Para Firefox padrão permanente, assine o pacote como não-listado (<em>unlisted</em>) no portal Mozilla Add-ons.
+            </div>
+          </div>
+        </section>
+
+        <!-- Firefox Passo 2 -->
+        <section class="card step" data-step="ff-2">
+          <div class="step-num">2</div>
+          <div class="step-body">
+            <div class="step-header">
+              <h2>Instale o arquivo <code>.xpi</code> no Firefox</h2>
+              <label class="step-check"><input type="checkbox" data-check="ff-2" /> Concluído</label>
+            </div>
+            <p><strong>Opção A (Firefox padrão — temporário):</strong> copie o endereço abaixo, cole na barra de endereços e pressione <strong>Enter</strong>:</p>
+            <div class="copy-row">
+              <code id="ffDebugUrl">about:debugging#/runtime/this-firefox</code>
+              <button type="button" class="btn btn-primary" data-copy="ffDebugUrl">Copiar endereço</button>
+            </div>
+            <ol>
+              <li>Clique em <strong>Carregar extensão temporária...</strong></li>
+              <li>Selecione o arquivo <code>wa-power-suite-v1.0.3-firefox.xpi</code> (ou o <code>manifest.json</code> se você tiver extraído o pacote).</li>
+            </ol>
+
+            <p style="margin-top: 14px;"><strong>Opção B (Developer Edition / Nightly / ESR ou <code>.xpi</code> assinado — permanente):</strong></p>
+            <div class="copy-row">
+              <code id="ffAddonsUrl">about:addons</code>
+              <button type="button" class="btn btn-primary" data-copy="ffAddonsUrl">Copiar endereço</button>
+            </div>
+            <ol>
+              <li>Se usar Developer Edition / Nightly / ESR, abra <code>about:config</code>, pesquise <code>xpinstall.signatures.required</code> e mude para <strong>false</strong>.</li>
+              <li>Em <code>about:addons</code>, clique no ícone de <strong>engrenagem (⚙)</strong> → <strong>Instalar extensão de um arquivo...</strong></li>
+              <li>Selecione <code>wa-power-suite-v1.0.3-firefox.xpi</code> e confirme em <strong>Adicionar</strong>.</li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- Firefox Passo 3 -->
+        <section class="card step" data-step="ff-3">
+          <div class="step-num">3</div>
+          <div class="step-body">
+            <div class="step-header">
+              <h2>Libere a permissão para <code>web.whatsapp.com</code></h2>
+              <label class="step-check"><input type="checkbox" data-check="ff-3" /> Concluído</label>
+            </div>
+            <p>No Firefox Manifest V3, verifique se a extensão tem acesso automático ao WhatsApp Web:</p>
+            <ol>
+              <li>Clique no ícone de <strong>quebra-cabeça (Extensões)</strong> na barra superior do Firefox.</li>
+              <li>Clique na engrenagem ao lado de <strong>WA Power Suite</strong> → <strong>Gerenciar extensão</strong>.</li>
+              <li>Na aba <strong>Permissões</strong>, confirme que <strong>Acessar seus dados em web.whatsapp.com</strong> está ativado (ou permita pelo botão exibido dentro do popup da extensão).</li>
+            </ol>
+            <div class="callout callout-tip">
+              Fixe o ícone na barra usando o menu da extensão → <strong>Fixar na barra de ferramentas</strong>.
+            </div>
+          </div>
+        </section>
+
+        <!-- Firefox Passo 4 -->
+        <section class="card step" data-step="ff-4">
+          <div class="step-num">4</div>
+          <div class="step-body">
+            <div class="step-header">
+              <h2>Recarregue o WhatsApp Web e teste a Barra Lateral</h2>
+              <label class="step-check"><input type="checkbox" data-check="ff-4" /> Concluído</label>
+            </div>
+            <ol>
+              <li>Abra <a href="https://web.whatsapp.com" target="_blank" rel="noreferrer" style="color: var(--accent-dark); font-weight: 600;">web.whatsapp.com</a> — se já estiver aberto, pressione <strong>F5</strong> (ou Ctrl+R / Cmd+R).</li>
+              <li>Clique no <strong>botão verde ⚡ WA</strong> ao lado dos ícones do Cofre e Gravações (no topo da lista de conversas) para abrir diretamente as <strong>configurações da extensão</strong>.</li>
+              <li>Você também pode clicar no ícone do <strong>WA Power Suite</strong> na barra do Firefox e usar o botão <strong>Fixar</strong> para abrir o painel na <strong>Barra Lateral nativa (Sidebar)</strong>.</li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- Firefox Passo 5 -->
+        <section class="card step" data-step="ff-5">
+          <div class="step-num">5</div>
+          <div class="step-body">
+            <div class="step-header">
+              <h2>Configuração opcional de IA e Transcrição</h2>
+              <label class="step-check"><input type="checkbox" data-check="ff-5" /> Concluído</label>
+            </div>
+            <p>A tradução pelo Google Translate (clique direito na mensagem → <strong>Traduzir mensagem</strong>) já funciona sem chave.</p>
+            <p>Para ativar o <strong>Assistente de IA</strong> e a <strong>Transcrição de áudio/voz</strong>:</p>
+            <ol>
+              <li>Abra o ícone da extensão → aba <strong>Botões &amp; IA</strong>.</li>
+              <li>Escolha <strong>Google Gemini</strong> ou <strong>OpenAI</strong> e cole sua API Key (link direto: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" style="color: var(--accent-dark); font-weight: 600;">aistudio.google.com/apikey</a>).</li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- Como atualizar Firefox -->
+        <section class="card">
+          <h2 class="section-title">Como atualizar no Firefox com um novo <code>.xpi</code></h2>
+          <ol style="margin: 0; padding-left: 20px; font-size: 14px;">
+            <li style="margin-bottom: 6px;">Baixe o novo arquivo <code>wa-power-suite-vX.Y.Z-firefox.xpi</code>.</li>
+            <li style="margin-bottom: 6px;">Em instalação permanente (<code>about:addons</code>), clique na engrenagem → <strong>Instalar extensão de um arquivo...</strong> e selecione o novo <code>.xpi</code> (o Firefox mantém seus dados automaticamente).</li>
+            <li style="margin-bottom: 6px;">Em modo temporário (<code>about:debugging#/runtime/this-firefox</code>), clique em <strong>Carregar extensão temporária...</strong> e selecione o novo arquivo.</li>
+            <li>Pressione <strong>F5</strong> na aba do WhatsApp Web.</li>
+          </ol>
+        </section>
+
+        <!-- FAQ Firefox -->
+        <section class="card">
+          <h2 class="section-title">Solução de problemas no Firefox</h2>
+
+          <details>
+            <summary>A extensão desapareceu depois que fechei o Firefox</summary>
+            <p>Isso acontece quando ela foi carregada via <code>about:debugging</code> (modo temporário). Para mantê-la permanentemente sem publicar na loja, use o Firefox Developer Edition, Nightly ou ESR com <code>xpinstall.signatures.required = false</code> em <code>about:config</code> e instale pelo <code>about:addons</code>.</p>
+          </details>
+
+          <details>
+            <summary>Mensagem: "Este complemento não pôde ser instalado porque parece estar corrompido / não verificado"</summary>
+            <p>O Firefox padrão exige que extensões permanentes em <code>about:addons</code> sejam assinadas pela Mozilla. Use o modo temporário (<code>about:debugging</code>) ou instale via Firefox Developer Edition / Nightly / ESR conforme o Passo 1.</p>
+          </details>
+
+          <details>
+            <summary>Os botões não aparecem no WhatsApp Web mesmo após carregar</summary>
+            <p>Verifique a aba <strong>Permissões</strong> em <code>about:addons</code> (ou clique no botão <strong>Permitir no WhatsApp Web</strong> no topo do popup da extensão) e pressione <strong>F5</strong> na aba do WhatsApp Web.</p>
+          </details>
+
+          <details>
+            <summary>Qual a diferença entre o botão verde ⚡ WA e o botão Fixar?</summary>
+            <p>O botão verde <strong>⚡ WA</strong> (no topo do WhatsApp Web) abre o painel de configurações completo <strong>dentro da própria página</strong>, funcionando instantaneamente mesmo sem a Sidebar. Já o botão <strong>Fixar</strong> (dentro do popup do ícone na barra do Firefox) abre a <strong>Sidebar nativa</strong> do navegador.</p>
+          </details>
+        </section>
+      </div>
+
+      <footer class="footer">
+        WA Power Suite • Guia offline de instalação (Chrome <code>.zip</code> e Firefox <code>.xpi</code>)
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        var STORAGE_CHECKS = 'wap_install_guide_checks_v1';
+        var STORAGE_THEME = 'wap_install_guide_theme_v1';
+        var STORAGE_BROWSER = 'wap_install_guide_browser_v1';
+
+        // Tema claro/escuro
+        var html = document.documentElement;
+        var themeBtn = document.getElementById('themeBtn');
+        var themeLabel = document.getElementById('themeLabel');
+        function applyTheme(t) {
+          html.setAttribute('data-theme', t);
+          themeLabel.textContent = t === 'dark' ? 'Tema claro' : 'Tema escuro';
+        }
+        var savedTheme = null;
+        try { savedTheme = localStorage.getItem(STORAGE_THEME); } catch (e) {}
+        if (savedTheme === 'dark' || savedTheme === 'light') {
+          applyTheme(savedTheme);
+        } else {
+          applyTheme(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        }
+        themeBtn.addEventListener('click', function () {
+          var next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          applyTheme(next);
+          try { localStorage.setItem(STORAGE_THEME, next); } catch (e) {}
+        });
+
+        // Tabs de sistema operacional
+        var osTabs = document.querySelectorAll('.os-tab');
+        var osPanels = document.querySelectorAll('.os-panel');
+        osTabs.forEach(function (tab) {
+          tab.addEventListener('click', function () {
+            var target = tab.getAttribute('data-os');
+            osTabs.forEach(function (t) { t.classList.toggle('active', t === tab); });
+            osPanels.forEach(function (p) { p.classList.toggle('active', p.getAttribute('data-panel') === target); });
+          });
+        });
+
+        // Botões de copiar
+        document.querySelectorAll('[data-copy]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var id = btn.getAttribute('data-copy');
+            var el = document.getElementById(id);
+            if (!el) return;
+            var text = el.textContent.trim();
+            var done = function () {
+              var old = btn.textContent;
+              btn.textContent = 'Copiado!';
+              setTimeout(function () { btn.textContent = old; }, 1600);
+            };
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(text).then(done).catch(function () {
+                fallbackCopy(text); done();
+              });
+            } else {
+              fallbackCopy(text); done();
+            }
+          });
+        });
+        function fallbackCopy(text) {
+          var ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand('copy'); } catch (e) {}
+          document.body.removeChild(ta);
+        }
+
+        // Seletor de navegador (Chrome / Firefox)
+        var browserTabs = document.querySelectorAll('.browser-tab');
+        var browserPanels = document.querySelectorAll('.browser-panel');
+        var introCallout = document.getElementById('introCallout');
+        var activeBrowser = 'chrome';
+        try {
+          var savedBrowser = localStorage.getItem(STORAGE_BROWSER);
+          if (savedBrowser === 'chrome' || savedBrowser === 'firefox') activeBrowser = savedBrowser;
+        } catch (e) {}
+
+        function applyBrowser(target) {
+          activeBrowser = target;
+          browserTabs.forEach(function (t) {
+            var isMatch = t.getAttribute('data-browser') === target;
+            t.classList.toggle('active', isMatch);
+            t.setAttribute('aria-selected', String(isMatch));
+          });
+          browserPanels.forEach(function (p) {
+            p.classList.toggle('active', p.getAttribute('data-browser-panel') === target);
+          });
+          if (introCallout) {
+            introCallout.innerHTML =
+              target === 'firefox'
+                ? '<strong>Antes de começar (Firefox 128+):</strong> você pode testar imediatamente via <code>about:debugging</code> ou instalar permanentemente via <code>.xpi</code> no Firefox Developer Edition / Nightly / ESR.'
+                : '<strong>Antes de começar:</strong> esta extensão é instalada fora da Chrome Web Store (modo desenvolvedor). Você levará cerca de <strong>2 minutos</strong> e não precisa instalar nenhum programa extra.';
+          }
+          renderProgress();
+        }
+        browserTabs.forEach(function (tab) {
+          tab.addEventListener('click', function () {
+            var target = tab.getAttribute('data-browser');
+            try { localStorage.setItem(STORAGE_BROWSER, target); } catch (e) {}
+            applyBrowser(target);
+          });
+        });
+
+        // Checklist com progresso persistente
+        var checkboxes = Array.from(document.querySelectorAll('input[data-check]'));
+        var progressFill = document.getElementById('progressFill');
+        var progressLabel = document.getElementById('progressLabel');
+
+        function loadChecks() {
+          try {
+            var raw = localStorage.getItem(STORAGE_CHECKS);
+            return raw ? JSON.parse(raw) : {};
+          } catch (e) { return {}; }
+        }
+        function saveChecks(state) {
+          try { localStorage.setItem(STORAGE_CHECKS, JSON.stringify(state)); } catch (e) {}
+        }
+
+        var state = loadChecks();
+        function renderProgress() {
+          var visiblePanel = document.querySelector('.browser-panel[data-browser-panel="' + activeBrowser + '"]');
+          var activeCheckboxes = visiblePanel
+            ? Array.from(visiblePanel.querySelectorAll('input[data-check]'))
+            : checkboxes;
+          var doneCount = 0;
+          checkboxes.forEach(function (cb) {
+            var key = cb.getAttribute('data-check');
+            var checked = Boolean(state[key]);
+            cb.checked = checked;
+            var stepCard = cb.closest('.step');
+            if (stepCard) stepCard.classList.toggle('step-done', checked);
+          });
+          activeCheckboxes.forEach(function (cb) {
+            if (cb.checked) doneCount += 1;
+          });
+          var total = activeCheckboxes.length;
+          var pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+          progressFill.style.width = pct + '%';
+          progressLabel.textContent = doneCount + ' de ' + total + ' passos concluídos';
+        }
+        checkboxes.forEach(function (cb) {
+          cb.addEventListener('change', function () {
+            state[cb.getAttribute('data-check')] = cb.checked;
+            saveChecks(state);
+            renderProgress();
+          });
+        });
+        applyBrowser(activeBrowser);
+      })();
+    </script>
+  </body>
+</html>
