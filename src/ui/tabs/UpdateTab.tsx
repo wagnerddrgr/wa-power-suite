@@ -154,7 +154,7 @@ export function UpdateTab({ settings, onUpdate }: Props) {
               type="text"
               value={u.githubRepo}
               onChange={(e) => setUpd({ githubRepo: e.target.value })}
-              placeholder="meu-usuario/whatsapp-web-extensao"
+              placeholder="wagnerddrgr/wa-power-suite"
               className="w-full text-xs px-2.5 py-1.5 rounded-lg border border-slate-300"
             />
           </div>

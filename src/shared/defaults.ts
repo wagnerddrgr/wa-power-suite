@@ -62,7 +62,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   update: {
     enabled: true,
     sourceType: 'github',
-    githubRepo: '',
+    githubRepo: 'wagnerddrgr/wa-power-suite',
     customJsonUrl: '',
     checkIntervalHours: 12
   },

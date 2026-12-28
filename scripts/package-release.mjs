@@ -46,7 +46,7 @@ const firefoxSha256 = crypto.createHash('sha256').update(firefoxXpiBytes).digest
 
 const baseUrl =
   process.env.UPDATE_BASE_URL ||
-  'https://SEU-SERVIDOR-OU-GITHUB/releases/download/v' + pkg.version;
+  'https://github.com/wagnerddrgr/wa-power-suite/releases/download/v' + pkg.version;
 const extensionId = process.env.CHROME_EXTENSION_ID || 'SUBSTITUA_PELO_ID_DA_EXTENSAO';
 const firefoxExtensionId = process.env.FIREFOX_EXTENSION_ID || 'wa-power-suite@local.extension';
 

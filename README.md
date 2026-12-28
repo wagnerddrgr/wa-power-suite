@@ -1,6 +1,6 @@
 # WA Power Suite — Extensão Chrome e Firefox para WhatsApp Web
 
-**Versão:** `1.0.3`
+**Versão:** `1.0.4`
 
 Extensão para **Google Chrome** (e navegadores Chromium como Edge e Brave) e **Mozilla Firefox 128+** (Manifest V3) que adiciona recursos avançados de **privacidade**, **gravação silenciosa de chamadas**, **customizações**, **botões adicionais**, **inteligência artificial**, **exportação de dados** e **atualização fora da loja** diretamente no WhatsApp Web.
 
@@ -105,6 +105,7 @@ A interface acompanha automaticamente o **tema claro ou escuro** do WhatsApp Web
 
 ### Atualizações fora da Loja (Chrome Web Store / Firefox Add-ons)
 - Verificação **automática periódica** e **manual** pela aba **Update**, detectando automaticamente o pacote correto para cada navegador (`.zip` no Chrome, `.xpi` no Firefox).
+- Já vem pré-configurada para o repositório oficial **`wagnerddrgr/wa-power-suite`**, com **publicação automática de Releases no GitHub** (anexando `.zip`, `.xpi`, `update.json`, `updates.xml`, `firefox-updates.json` e `COMO-INSTALAR.html`) sempre que alterações são enviadas para a branch `main`.
 - Suporta **GitHub Releases** (`usuario/repositorio`) ou URL pública de um manifesto **`update.json`** próprio (além de manifestos nativos `updates.xml` para Chrome e `firefox-updates.json` para Firefox).
 - Exibe aviso/badge quando uma nova versão estiver disponível, com link direto para baixar o pacote correspondente.
 

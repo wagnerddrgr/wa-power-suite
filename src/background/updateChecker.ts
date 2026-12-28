@@ -58,6 +58,11 @@ export async function checkForUpdates(manual = false): Promise<UpdateState> {
         headers: { Accept: 'application/vnd.github+json' }
       });
       if (!res.ok) {
+        if (res.status === 404) {
+          throw new Error(
+            'Nenhuma release publicada encontrada neste repositório (GitHub API 404). Verifique "usuario/repositorio" ou publique uma release.'
+          );
+        }
         throw new Error(`GitHub API retornou ${res.status}.`);
       }
       const payload = (await res.json()) as GitHubReleasePayload;

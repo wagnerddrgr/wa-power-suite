@@ -1,0 +1,105 @@
+name: Auto Release (Chrome & Firefox)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Tipo de incremento de versão'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+          - none
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Resolve & auto-bump version
+        id: ver
+        shell: bash
+        run: |
+          CURRENT=$(node -p "require('./package.json').version")
+          MODE="${{ github.event.inputs.bump || 'auto' }}"
+          BUMPED="false"
+
+          if [[ "$MODE" == "patch" || "$MODE" == "minor" || "$MODE" == "major" ]]; then
+            node scripts/bump-version.mjs --type="$MODE"
+            BUMPED="true"
+          elif [[ "$MODE" == "auto" ]]; then
+            if git rev-parse -q --verify "refs/tags/v$CURRENT" >/dev/null; then
+              node scripts/bump-version.mjs --type=patch
+              BUMPED="true"
+            fi
+          fi
+
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "bumped=$BUMPED" >> "$GITHUB_OUTPUT"
+          echo "[release] Versão selecionada: v$VERSION (bumped=$BUMPED, mode=$MODE)"
+
+      - name: Typecheck, build, package & test
+        env:
+          UPDATE_BASE_URL: "https://github.com/${{ github.repository }}/releases/download/${{ steps.ver.outputs.tag }}"
+        run: |
+          npm run typecheck
+          npm run package:no-bump
+          npm test
+
+      - name: Commit & push version bump
+        if: steps.ver.outputs.bumped == 'true'
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json src/manifest.json README.md docs/como-instalar.html
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): ${{ steps.ver.outputs.tag }} [skip ci]"
+            git push origin HEAD:main
+          fi
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        shell: bash
+        run: |
+          TARGET_SHA=$(git rev-parse HEAD)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --clobber
+          else
+            gh release create "$TAG" release/* \
+              --target "$TARGET_SHA" \
+              --title "WA Power Suite $TAG" \
+              --generate-notes
+          fi
