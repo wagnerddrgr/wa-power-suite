@@ -49,10 +49,6 @@ const defaultRepo = 'wagnerddrgr/wa-power-suite';
 const baseUrl =
   process.env.UPDATE_BASE_URL ||
   `https://github.com/${defaultRepo}/releases/download/v${pkg.version}`;
-const updatesXmlUrl =
-  process.env.CHROME_UPDATE_URL && process.env.CHROME_UPDATE_URL !== 'none'
-    ? process.env.CHROME_UPDATE_URL
-    : `https://github.com/${defaultRepo}/releases/latest/download/updates.xml`;
 const firefoxExtensionId = process.env.FIREFOX_EXTENSION_ID || 'wa-power-suite@local.extension';
 
 // Optional CRX3 signing (via CRX_PRIVATE_KEY secret, CRX_PRIVATE_KEY_PATH, or local .keys/wa-power-suite.pem)
@@ -79,109 +75,6 @@ if (privateKeyPem) {
   crxSha256 = packed.sha256;
   fs.writeFileSync(path.join(releaseDir, crxName), packed.crxBytes);
   crxGenerated = true;
-
-  const policyObj = {
-    ExtensionSettings: {
-      [extensionId]: {
-        installation_mode: 'normal_installed',
-        update_url: updatesXmlUrl
-      }
-    }
-  };
-  const policyJson = JSON.stringify(policyObj, null, 2);
-
-  // Linux installer script
-  const linuxInstall = `#!/usr/bin/env bash
-set -euo pipefail
-
-if [[ "\${EUID}" -ne 0 ]]; then
-  echo "Execute com sudo: sudo bash $0" >&2
-  exit 1
-fi
-
-POLICY_FILE="wa-power-suite.json"
-POLICY_JSON='${policyJson.replace(/'/g, `'\\''`)}'
-
-TARGET_DIRS=("/etc/opt/chrome/policies/managed")
-for extra in "/etc/chromium/policies/managed" "/etc/brave/policies/managed" "/etc/opt/edge/policies/managed"; do
-  parent="$(dirname "$extra")"
-  if [[ -d "$parent" || -d "$extra" ]]; then
-    TARGET_DIRS+=("$extra")
-  fi
-done
-
-for dir in "\${TARGET_DIRS[@]}"; do
-  mkdir -p "$dir"
-  printf '%s\\n' "$POLICY_JSON" > "$dir/$POLICY_FILE"
-  chmod 644 "$dir/$POLICY_FILE"
-  echo "[OK] Política instalada em $dir/$POLICY_FILE"
-done
-
-echo ""
-echo "Extension ID: ${extensionId}"
-echo "Update URL:   ${updatesXmlUrl}"
-echo "Reinicie o navegador (ou acesse chrome://policy e clique em 'Recarregar políticas')."
-`;
-  const linuxInstallPath = path.join(releaseDir, 'instalar-autoupdate-chrome-linux.sh');
-  fs.writeFileSync(linuxInstallPath, linuxInstall, { encoding: 'utf8', mode: 0o755 });
-
-  // Linux uninstaller script
-  const linuxUninstall = `#!/usr/bin/env bash
-set -euo pipefail
-
-if [[ "\${EUID}" -ne 0 ]]; then
-  echo "Execute com sudo: sudo bash $0" >&2
-  exit 1
-fi
-
-POLICY_FILE="wa-power-suite.json"
-for dir in "/etc/opt/chrome/policies/managed" "/etc/chromium/policies/managed" "/etc/brave/policies/managed" "/etc/opt/edge/policies/managed"; do
-  if [[ -f "$dir/$POLICY_FILE" ]]; then
-    rm -f "$dir/$POLICY_FILE"
-    echo "[OK] Removido $dir/$POLICY_FILE"
-  fi
-done
-
-echo "Reinicie o navegador (ou recarregue chrome://policy)."
-`;
-  const linuxUninstallPath = path.join(releaseDir, 'desinstalar-autoupdate-chrome-linux.sh');
-  fs.writeFileSync(linuxUninstallPath, linuxUninstall, { encoding: 'utf8', mode: 0o755 });
-
-  // Windows Registry installer (.reg, CRLF)
-  const extSettingsCompact = JSON.stringify({
-    [extensionId]: {
-      installation_mode: 'normal_installed',
-      update_url: updatesXmlUrl
-    }
-  });
-  const regEscaped = extSettingsCompact.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-  const winInstall = [
-    'Windows Registry Editor Version 5.00',
-    '',
-    '; WA Power Suite — Auto-update nativo via politica local do Chrome',
-    `; Extension ID: ${extensionId}`,
-    `; Update URL: ${updatesXmlUrl}`,
-    '; AVISO: No Windows, o Chrome aceita politicas para extensoes fora da loja',
-    '; apenas em maquinas ingressadas em dominio (Active Directory / Entra ID / MDM).',
-    '; Em PCs domesticos sem dominio, use o pacote .zip manual.',
-    '',
-    '[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Google\\Chrome]',
-    `"ExtensionSettings"="${regEscaped}"`,
-    ''
-  ].join('\r\n');
-  fs.writeFileSync(path.join(releaseDir, 'instalar-autoupdate-chrome-windows.reg'), winInstall, 'utf8');
-
-  // Windows Registry uninstaller (.reg, CRLF)
-  const winUninstall = [
-    'Windows Registry Editor Version 5.00',
-    '',
-    '; Remove a politica local ExtensionSettings do WA Power Suite',
-    '',
-    '[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Google\\Chrome]',
-    '"ExtensionSettings"=-',
-    ''
-  ].join('\r\n');
-  fs.writeFileSync(path.join(releaseDir, 'desinstalar-autoupdate-chrome-windows.reg'), winUninstall, 'utf8');
 }
 
 const updateJson = {
@@ -257,8 +150,6 @@ console.log(`  - ${xpiName} (${(firefoxXpiBytes.byteLength / 1024).toFixed(1)} K
 if (crxGenerated) {
   const crxSize = fs.statSync(path.join(releaseDir, crxName)).size;
   console.log(`  - ${crxName} (${(crxSize / 1024).toFixed(1)} KB, id: ${extensionId}, sha256: ${crxSha256.slice(0, 12)}...)`);
-  console.log(`  - instalar-autoupdate-chrome-linux.sh / desinstalar-autoupdate-chrome-linux.sh`);
-  console.log(`  - instalar-autoupdate-chrome-windows.reg / desinstalar-autoupdate-chrome-windows.reg`);
 } else {
   console.warn(
     `[package] AVISO: CRX não assinado (CRX_PRIVATE_KEY não configurada). Execute "npm run crx:keygen" localmente e configure o secret CRX_PRIVATE_KEY no GitHub Actions.`

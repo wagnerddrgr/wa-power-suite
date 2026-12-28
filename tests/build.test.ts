@@ -123,14 +123,10 @@ describe('build artifacts', () => {
 
       const xmlContent = fs.readFileSync(xmlPath, 'utf8');
       expect(xmlContent).toContain(`appid='${crxCheck.extensionId}'`);
-
-      const linuxScript = path.join(releaseDir, 'instalar-autoupdate-chrome-linux.sh');
-      const winReg = path.join(releaseDir, 'instalar-autoupdate-chrome-windows.reg');
-      expect(fs.existsSync(linuxScript)).toBe(true);
-      expect(fs.existsSync(winReg)).toBe(true);
-      expect(fs.readFileSync(linuxScript, 'utf8')).toContain(crxCheck.extensionId);
-      expect(fs.readFileSync(winReg, 'utf8')).toContain(crxCheck.extensionId);
     }
+
+    const releaseFiles = fs.readdirSync(releaseDir);
+    expect(releaseFiles.some((f) => f.endsWith('.sh') || f.endsWith('.reg'))).toBe(false);
   });
 
   it('keeps version synchronized across package, manifests, docs and release metadata', () => {

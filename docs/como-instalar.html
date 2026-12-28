@@ -636,7 +636,7 @@
             <label class="step-check"><input type="checkbox" data-check="1" /> Concluído</label>
           </div>
           <p>
-            Escolha um local permanente no seu computador (por exemplo, <code>Documentos\Extensoes\WA-Power-Suite</code>) e extraia todo o conteúdo do arquivo <code>wa-power-suite-v1.0.5.zip</code> lá dentro.
+            Escolha um local permanente no seu computador (por exemplo, <code>Documentos\Extensoes\WA-Power-Suite</code>) e extraia todo o conteúdo do arquivo <code>wa-power-suite-v1.0.6.zip</code> lá dentro.
           </p>
 
           <div class="os-tabs" role="tablist">
@@ -652,7 +652,7 @@
           </div>
           <div class="os-panel" data-panel="linux">
             Clique com o botão direito no <code>.zip</code> → <strong>Extrair aqui</strong>, ou execute no terminal:<br />
-            <code>unzip wa-power-suite-v1.0.5.zip -d ~/WA-Power-Suite</code>
+            <code>unzip wa-power-suite-v1.0.6.zip -d ~/WA-Power-Suite</code>
           </div>
 
           <p style="margin-top: 12px;">Confira se a pasta extraída contém os arquivos diretamente assim:</p>
@@ -784,12 +784,9 @@
 
       <!-- Como atualizar -->
       <section class="card">
-        <h2 class="section-title">Como atualizar (automático via política local ou manual com <code>.zip</code>)</h2>
+        <h2 class="section-title">Como atualizar quando receber um novo <code>.zip</code></h2>
         <div class="callout callout-tip" style="margin-bottom: 12px;">
-          <strong>Auto-update nativo no Chrome (opcional, 1 única vez):</strong> baixe os scripts da última Release no GitHub para deixar o Chrome atualizar o <code>.crx</code> assinado sozinho:<br />
-          • <strong>Linux:</strong> execute <code>sudo bash instalar-autoupdate-chrome-linux.sh</code> e reinicie o navegador (para remover, use <code>desinstalar-autoupdate-chrome-linux.sh</code>).<br />
-          • <strong>Windows:</strong> execute <code>instalar-autoupdate-chrome-windows.reg</code> (válido apenas em PCs em domínio Active Directory / Entra ID / MDM; em PCs domésticos, use o <code>.zip</code> abaixo).<br />
-          <span style="font-size: 12.5px; opacity: 0.85;">Enquanto a política local estiver ativa, o Chrome exibirá “Gerenciado pela sua organização”.</span>
+          <strong>Auto-update corporativo / gerenciado (opcional):</strong> cada Release no GitHub também inclui o pacote <code>.crx</code> assinado e o arquivo <code>updates.xml</code> para uso com políticas <code>ExtensionSettings</code> do Chrome. Para uso comum, atualize pelo <code>.zip</code> abaixo.
         </div>
         <ol style="margin: 0; padding-left: 20px; font-size: 14px;">
           <li style="margin-bottom: 6px;">Feche a aba do WhatsApp Web (opcional, mas recomendado).</li>
@@ -843,7 +840,7 @@
               <h2>Escolha o modo de instalação no Firefox (128+)</h2>
               <label class="step-check"><input type="checkbox" data-check="ff-1" /> Concluído</label>
             </div>
-            <p>O pacote do Firefox é o arquivo <code>wa-power-suite-v1.0.5-firefox.xpi</code>. Você tem duas opções fora da loja (AMO):</p>
+            <p>O pacote do Firefox é o arquivo <code>wa-power-suite-v1.0.6-firefox.xpi</code>. Você tem duas opções fora da loja (AMO):</p>
             <div class="callout callout-warn">
               <strong>Opção A — Uso imediato no Firefox padrão (temporário):</strong> funciona em qualquer Firefox 128+ sem alterar configurações. Por política de segurança da Mozilla, extensões não assinadas carregadas como temporárias permanecem ativas <strong>até você fechar o navegador</strong>.
             </div>
@@ -868,7 +865,7 @@
             </div>
             <ol>
               <li>Clique em <strong>Carregar extensão temporária...</strong></li>
-              <li>Selecione o arquivo <code>wa-power-suite-v1.0.5-firefox.xpi</code> (ou o <code>manifest.json</code> se você tiver extraído o pacote).</li>
+              <li>Selecione o arquivo <code>wa-power-suite-v1.0.6-firefox.xpi</code> (ou o <code>manifest.json</code> se você tiver extraído o pacote).</li>
             </ol>
 
             <p style="margin-top: 14px;"><strong>Opção B (Developer Edition / Nightly / ESR ou <code>.xpi</code> assinado — permanente):</strong></p>
@@ -879,7 +876,7 @@
             <ol>
               <li>Se usar Developer Edition / Nightly / ESR, abra <code>about:config</code>, pesquise <code>xpinstall.signatures.required</code> e mude para <strong>false</strong>.</li>
               <li>Em <code>about:addons</code>, clique no ícone de <strong>engrenagem (⚙)</strong> → <strong>Instalar extensão de um arquivo...</strong></li>
-              <li>Selecione <code>wa-power-suite-v1.0.5-firefox.xpi</code> e confirme em <strong>Adicionar</strong>.</li>
+              <li>Selecione <code>wa-power-suite-v1.0.6-firefox.xpi</code> e confirme em <strong>Adicionar</strong>.</li>
             </ol>
           </div>
         </section>

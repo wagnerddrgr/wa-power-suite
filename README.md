@@ -1,6 +1,6 @@
 # WA Power Suite — Extensão Chrome e Firefox para WhatsApp Web
 
-**Versão:** `1.0.5`
+**Versão:** `1.0.6`
 
 Extensão para **Google Chrome** (e navegadores Chromium como Edge e Brave) e **Mozilla Firefox 128+** (Manifest V3) que adiciona recursos avançados de **privacidade**, **gravação silenciosa de chamadas**, **customizações**, **botões adicionais**, **inteligência artificial**, **exportação de dados** e **atualização fora da loja** diretamente no WhatsApp Web.
 
@@ -106,8 +106,8 @@ A interface acompanha automaticamente o **tema claro ou escuro** do WhatsApp Web
 ### Atualizações fora da Loja (Chrome Web Store / Firefox Add-ons)
 - Verificação **automática periódica** e **manual** pela aba **Update**, detectando automaticamente o pacote correto para cada navegador (`.zip` no Chrome, `.xpi` no Firefox).
 - **Auto-update nativo no Firefox**: o `.xpi` já inclui `browser_specific_settings.gecko.update_url` apontando para o `firefox-updates.json` da última Release (com hash `SHA-256`), atualizando automaticamente em segundo plano no Firefox Developer Edition / Nightly / ESR.
-- **Auto-update nativo no Chrome (CRX3 assinado + política local)**: as releases incluem o pacote `.crx` assinado, `updates.xml` e scripts de instalação única para Linux (`instalar-autoupdate-chrome-linux.sh`) e Windows (`instalar-autoupdate-chrome-windows.reg`).
-- Já vem pré-configurada para o repositório oficial **`wagnerddrgr/wa-power-suite`**, com **publicação automática de Releases no GitHub** (anexando `.zip`, `.xpi`, `.crx`, scripts de política, `update.json`, `updates.xml`, `firefox-updates.json` e `COMO-INSTALAR.html`) sempre que alterações são enviadas para a branch `main`.
+- **Auto-update nativo no Chrome (CRX3 assinado)**: as releases incluem o pacote `.crx` assinado e o manifesto `updates.xml` prontos para distribuição corporativa ou políticas gerenciadas (`ExtensionSettings`).
+- Já vem pré-configurada para o repositório oficial **`wagnerddrgr/wa-power-suite`**, com **publicação automática de Releases no GitHub** (anexando `.zip`, `.xpi`, `.crx`, `update.json`, `updates.xml`, `firefox-updates.json` e `COMO-INSTALAR.html`) sempre que alterações são enviadas para a branch `main`.
 - Exibe aviso/badge quando uma nova versão estiver disponível, com link direto para baixar o pacote correspondente.
 
 ---
@@ -166,14 +166,7 @@ Caso apareça um aviso amarelo ao abrir o popup da extensão, clique em **Permit
 
 #### Auto-update automático (recomendado)
 - **Firefox (128+ Developer Edition / Nightly / ESR):** já vem **ativo automaticamente** dentro do `.xpi` (via `firefox-updates.json` com verificação `SHA-256`). O próprio Firefox busca e instala novas versões em segundo plano sem precisar baixar arquivos.
-- **Chrome / Chromium / Brave / Edge (Linux):** baixe `instalar-autoupdate-chrome-linux.sh` da última Release e execute **uma única vez**:
-  ```bash
-  sudo bash instalar-autoupdate-chrome-linux.sh
-  ```
-  Depois reinicie o navegador (ou acesse `chrome://policy` e clique em **Recarregar políticas**). Para remover a política, execute `sudo bash desinstalar-autoupdate-chrome-linux.sh`.
-- **Chrome (Windows):** baixe e execute `instalar-autoupdate-chrome-windows.reg` (requer permissão de administrador). Para remover, use `desinstalar-autoupdate-chrome-windows.reg`.
-  > **Aviso (Windows):** o Google Chrome no Windows só aceita políticas de extensões fora da loja em computadores ingressados em domínio corporativo (Active Directory / Entra ID / MDM). Em PCs domésticos sem domínio, utilize a atualização manual via `.zip` abaixo.
-- *Observação:* enquanto a política local estiver ativa no Chrome, o menu do navegador exibirá *"Gerenciado pela sua organização"*.
+- **Chrome / Chromium / Brave / Edge (gerenciado):** cada Release inclui o pacote `.crx` assinado e o arquivo `updates.xml` prontos para configuração em políticas corporativas/MDM (`ExtensionSettings` com `update_url` apontando para `https://github.com/wagnerddrgr/wa-power-suite/releases/latest/download/updates.xml`).
 
 #### Atualização manual
 Quando uma nova versão for lançada, a aba **Update** exibirá o aviso com o link direto para download:
