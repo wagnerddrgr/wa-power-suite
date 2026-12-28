@@ -6,7 +6,7 @@ Extensão para **Google Chrome** (e navegadores Chromium como Edge e Brave) e **
 
 A interface acompanha automaticamente o **tema claro ou escuro** do WhatsApp Web — incluindo ícones nativos, Popup, Painel Lateral (Side Panel no Chrome / Sidebar no Firefox) e janelas internas (modais e drawers).
 
-> **Guia de instalação:** se você recebeu a extensão em `.zip` (Chrome) ou `.xpi` (Firefox), consulte o passo a passo ilustrado e offline em [`docs/como-instalar.html`](docs/como-instalar.html) (também disponível como `COMO-INSTALAR.html` na pasta `release/`).
+> **Como instalar:** siga o passo a passo completo na seção [Instalação](#instalação) abaixo e baixe o pacote mais recente na página de [Releases](https://github.com/wagnerddrgr/wa-power-suite/releases/latest) (`.zip` para Chrome/Edge/Brave ou `.xpi` para Firefox 128+). Se preferir um guia ilustrado offline, **baixe** o arquivo `COMO-INSTALAR.html` dos anexos da release e abra-o no navegador (no GitHub, clicar em `.html` exibe o código-fonte).
 
 ---
 
@@ -113,4 +113,57 @@ A interface acompanha automaticamente o **tema claro ou escuro** do WhatsApp Web
 
 ## Instalação
 
-Para instalar a extensão recebida em **`.zip` (Chrome)** ou **`.xpi` (Firefox)**, abra o guia offline detalhado em [`docs/como-instalar.html`](docs/como-instalar.html) (ou `COMO-INSTALAR.html` dentro de `release/`).
+### 1. Baixar os arquivos
+Acesse a página de [**Releases (última versão)**](https://github.com/wagnerddrgr/wa-power-suite/releases/latest) e baixe o pacote do seu navegador:
+- **Google Chrome, Edge e Brave:** `wa-power-suite-vX.Y.Z.zip`
+- **Mozilla Firefox 128+:** `wa-power-suite-vX.Y.Z-firefox.xpi`
+- **Opcional (offline):** `COMO-INSTALAR.html` — *baixe para o computador e dê duplo clique para abrir o guia ilustrado no navegador (no GitHub ele aparece como código-fonte).*
+
+---
+
+### 2. Google Chrome (também Edge e Brave)
+1. **Extraia** o arquivo `wa-power-suite-vX.Y.Z.zip` em uma **pasta fixa** no seu computador (ex.: `Documentos/wa-power-suite`). Certifique-se de que o arquivo `manifest.json` fique diretamente dentro dessa pasta. **Não apague nem mova a pasta** depois de instalar.
+2. Abra o gerenciador de extensões digitando na barra de endereços:
+   - Chrome: `chrome://extensions`
+   - Edge: `edge://extensions`
+   - Brave: `brave://extensions`
+3. Ative a chave **Modo do desenvolvedor** (canto superior direito no Chrome/Brave, ou menu lateral no Edge).
+4. Clique em **Carregar sem compactação** (*Load unpacked*).
+5. Selecione a **pasta extraída** (aquela que contém o `manifest.json`).
+6. Abra ou recarregue [`https://web.whatsapp.com`](https://web.whatsapp.com).
+
+---
+
+### 3. Mozilla Firefox (128+)
+
+#### Instalação permanente (Firefox Developer Edition, Nightly ou ESR)
+Por ser distribuído fora da loja da Mozilla, o arquivo `.xpi` precisa que a verificação de assinatura esteja desativada nessas edições:
+1. Abra `about:config` na barra de endereços e aceite o aviso.
+2. Pesquise por `xpinstall.signatures.required` e altere o valor para **`false`**.
+3. Abra `about:addons`, clique no ícone de **engrenagem** (canto superior direito) e escolha **Instalar extensão de um arquivo...** (*Install Add-on From File...*).
+4. Selecione o arquivo `wa-power-suite-vX.Y.Z-firefox.xpi` e confirme a instalação.
+
+#### Instalação temporária (Firefox padrão 128+)
+1. Abra `about:debugging#/runtime/this-firefox`.
+2. Clique em **Carregar extensão temporária...** (*Load Temporary Add-on...*).
+3. Selecione o arquivo `wa-power-suite-vX.Y.Z-firefox.xpi`.
+4. *(Observação: no modo temporário, será necessário carregar novamente ao reiniciar o Firefox.)*
+
+#### Permissão de acesso no Firefox (MV3)
+Caso apareça um aviso amarelo ao abrir o popup da extensão, clique em **Permitir no WhatsApp Web** (ou acesse `about:addons` → *WA Power Suite* → aba **Permissões** e habilite o acesso para `web.whatsapp.com`).
+
+---
+
+### 4. Primeiros passos
+1. Com o WhatsApp Web aberto (`https://web.whatsapp.com`), recarregue a página (`F5`).
+2. Clique no **botão verde `⚡ WA`** no topo da lista de conversas (ao lado do logo *WhatsApp*) para abrir todas as configurações direto dentro da página — funciona em abas normais e em janelas no modo App/PWA.
+3. *(Opcional)* Para usar o **Assistente de IA** e a **Transcrição de Áudio**, acesse a aba **Botões & IA** e informe sua chave do [Google Gemini](https://aistudio.google.com/apikey) ou da [OpenAI](https://platform.openai.com/api-keys). A **tradução de mensagens** já funciona gratuitamente sem precisar de chave.
+
+---
+
+### 5. Como atualizar
+Quando uma nova versão for lançada, a aba **Update** exibirá o aviso com o link direto para download:
+- **Chrome / Edge / Brave:** baixe o novo `.zip`, extraia **substituindo os arquivos na mesma pasta** e clique em **Recarregar** (ícone `↻`) em `chrome://extensions`.
+- **Firefox:** baixe o novo `.xpi` e instale/carregue sobre a versão anterior pelo `about:addons` (ou `about:debugging`).
+
+> Suas configurações, chaves de API, respostas rápidas, tarefas, gravações e cofre de mensagens apagadas são **mantidos automaticamente** durante a atualização.
