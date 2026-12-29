@@ -6,9 +6,18 @@ import {
   getCallRecordingBlob,
   listCallRecordings
 } from '@shared/vaultDb';
-import type { CallRecordingRecord } from '@shared/types';
+import type { CallRecordingRecord, CallStatePayload } from '@shared/types';
+import { onWaEvent } from '../../bridge';
 
 interface Props {
+  callState: CallStatePayload;
+  wantVideo: boolean;
+  onChangeWantVideo: (val: boolean) => void;
+  elapsed: string;
+  barPinned: boolean;
+  onTogglePinBar: () => void;
+  onStartRec: () => void;
+  onStopRec: () => void;
   onClose: () => void;
   onToast: (title: string, message?: string, tone?: 'info' | 'success' | 'error') => void;
 }
@@ -19,13 +28,30 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function CallRecordingsModal({ onClose, onToast }: Props) {
+export function CallRecordingsModal({
+  callState,
+  wantVideo,
+  onChangeWantVideo,
+  elapsed,
+  barPinned,
+  onTogglePinBar,
+  onStartRec,
+  onStopRec,
+  onClose,
+  onToast
+}: Props) {
   const [items, setItems] = useState<CallRecordingRecord[]>([]);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [playingUrl, setPlayingUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    listCallRecordings().then(setItems).catch(() => {});
+    const reload = () => {
+      listCallRecordings().then(setItems).catch(() => {});
+    };
+    reload();
+    return onWaEvent('call:recording_saved', () => {
+      window.setTimeout(reload, 250);
+    });
   }, []);
 
   useEffect(() => {
@@ -86,6 +112,53 @@ export function CallRecordingsModal({ onClose, onToast }: Props) {
         <div className="wap-body">
           <div className="wap-info-banner">
             Gravação <strong>100% local e silenciosa</strong> — nenhum aviso ou sinalização é enviado para a parte remota. Arquivos grandes (&gt;40 MB) são baixados diretamente na sua pasta de Downloads.
+          </div>
+
+          <div className="wap-card" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+            <div>
+              <strong>
+                {callState.recording
+                  ? `Gravando chamada (${elapsed}${callState.recordedBytes && callState.recordedBytes > 0 ? ` • ${formatBytes(callState.recordedBytes)}` : ''} • ${callState.hasRemoteAudio ? 'Remoto + Mic' : 'Mic'})`
+                  : callState.active
+                    ? `Chamada ativa${callState.contactName ? ` • ${callState.contactName}` : ''}`
+                    : 'Controle manual sob demanda'}
+              </strong>
+              <div className="wap-muted" style={{ fontSize: 11.5 }}>
+                {callState.recording
+                  ? 'Clique em Parar e salvar para baixar e guardar no cofre.'
+                  : callState.active
+                    ? 'Você pode iniciar a gravação agora mesmo.'
+                    : 'Inicie uma chamada ou fixe a barra flutuante móvel na tela.'}
+              </div>
+            </div>
+            <div className="wap-row" style={{ flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="wap-btn wap-btn-secondary wap-btn-sm"
+                onClick={onTogglePinBar}
+              >
+                {barPinned ? 'Ocultar barra' : '📌 Barra flutuante'}
+              </button>
+              {!callState.recording && (
+                <label className="wap-call-check">
+                  <input
+                    type="checkbox"
+                    checked={wantVideo}
+                    onChange={(e) => onChangeWantVideo(e.target.checked)}
+                  />
+                  Vídeo
+                </label>
+              )}
+              {callState.recording ? (
+                <button className="wap-btn wap-btn-danger wap-btn-sm" onClick={onStopRec}>
+                  ■ Parar e salvar
+                </button>
+              ) : (
+                <button className="wap-btn wap-btn-primary wap-btn-sm" onClick={onStartRec}>
+                  ● Gravar chamada agora
+                </button>
+              )}
+            </div>
           </div>
 
           {items.length > 0 && (

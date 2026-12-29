@@ -4,6 +4,7 @@ import { sanitizeDeletedRecordDisplay } from '@shared/mediaUtils';
 import { appendActivityLog, getSettings, onSettingsChanged } from '@shared/storage';
 import type { ActivityLogEntry, ExtensionSettings } from '@shared/types';
 import { saveAsset, saveCallRecording, saveDeletedMessage } from '@shared/vaultDb';
+import { formatDeletedOrigin } from '@shared/vaultUtils';
 import {
   onWaEvent,
   waBridge,
@@ -43,10 +44,26 @@ function base64ToBlob(base64: string, mimeType: string): Blob {
   return new Blob([bytes], { type: mimeType });
 }
 
+function downloadBlobLocal(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 function mountShadowUi(): void {
-  if (document.getElementById('wap-shadow-host')) return;
+  const stale = document.getElementById('wap-shadow-host');
+  if (stale) stale.remove();
   const host = document.createElement('div');
   host.id = 'wap-shadow-host';
+  host.style.position = 'fixed';
+  host.style.inset = '0';
+  host.style.zIndex = '2147483640';
+  host.style.pointerEvents = 'none';
   const shadow = host.attachShadow({ mode: 'open' });
 
   const style = document.createElement('style');
@@ -118,6 +135,34 @@ async function init(): Promise<void> {
     }
   });
 
+  // Reverse AAC WASM encoder relay so MAIN world can encode AAC-LC via Background without violating WhatsApp CSP
+  window.addEventListener('message', async (event) => {
+    if (event.source !== window) return;
+    const data = event.data;
+    if (!data || data.source !== '__WAP_AAC_REQ__' || typeof data.id !== 'string') return;
+    try {
+      const res = await sendRuntimeMessage<Record<string, unknown>>(data.payload);
+      window.postMessage(
+        {
+          source: '__WAP_AAC_RES__',
+          id: data.id,
+          ...(res || { ok: false, error: 'Resposta vazia do encoder AAC.' })
+        },
+        '*'
+      );
+    } catch (err) {
+      window.postMessage(
+        {
+          source: '__WAP_AAC_RES__',
+          id: data.id,
+          ok: false,
+          error: err instanceof Error ? err.message : String(err)
+        },
+        '*'
+      );
+    }
+  });
+
   onWaEvent<Omit<ActivityLogEntry, 'id'>>('activity', async (ev) => {
     if (!activeSettings) return;
     const c = activeSettings.customization;
@@ -178,10 +223,11 @@ async function init(): Promise<void> {
       updateVaultBadge().catch(() => {});
       triggerRevokedDecoration(ev.record.id);
       const clean = sanitizeDeletedRecordDisplay(ev.record);
+      const origin = formatDeletedOrigin(ev.record);
       emitOverlay({
         type: 'toast',
-        title: 'Mensagem apagada recuperada',
-        message: `${ev.record.chatName}: ${clean.text || `[${ev.record.type}]`}`,
+        title: `Apagada • ${origin.sourceBadge}`,
+        message: `${origin.primaryTitle}: ${clean.text || `[${ev.record.type}]`}`,
         tone: 'info'
       });
     } catch (err) {
@@ -191,21 +237,64 @@ async function init(): Promise<void> {
 
   onWaEvent<CallRecordingSavedEvent>('call:recording_saved', async (ev) => {
     try {
+      const cleanMime = (ev.record.mimetype || 'audio/webm').split(';')[0].trim();
+      let blob: Blob | null = null;
       if (ev.base64Data) {
-        const blob = base64ToBlob(ev.base64Data, ev.record.mimetype || 'audio/webm');
-        await saveCallRecording(ev.record, blob);
+        blob = base64ToBlob(ev.base64Data, cleanMime);
+        try {
+          await saveCallRecording({ ...ev.record, mimetype: cleanMime }, blob);
+        } catch (vaultErr) {
+          console.warn('[WA Power Suite] Erro ao salvar gravação no cofre:', vaultErr);
+        }
       }
+
+      let downloaded = Boolean(ev.downloaded);
+      if (ev.shouldDownload && !downloaded && ev.base64Data) {
+        try {
+          const dlRes = await sendRuntimeMessage<{ ok: boolean }>({
+            type: 'DOWNLOAD_CALL_RECORDING',
+            dataUrl: `data:${cleanMime};base64,${ev.base64Data}`,
+            filename: ev.record.filename
+          });
+          downloaded = Boolean(dlRes?.ok);
+        } catch {
+          downloaded = false;
+        }
+        if (!downloaded && blob) {
+          try {
+            downloadBlobLocal(blob, ev.record.filename);
+            downloaded = true;
+          } catch {
+            downloaded = false;
+          }
+        }
+      }
+
       emitOverlay({
         type: 'toast',
         title: `Gravação de ${ev.record.kind === 'video' ? 'vídeo' : 'voz'} salva`,
-        message: ev.downloaded
+        message: downloaded
           ? `Salva em Downloads e no cofre: ${ev.record.filename}`
           : `Salva no cofre: ${ev.record.filename}`,
         tone: 'success'
       });
     } catch (err) {
-      console.warn('[WA Power Suite] Erro ao salvar gravação:', err);
+      emitOverlay({
+        type: 'toast',
+        title: 'Erro ao salvar gravação',
+        message: err instanceof Error ? err.message : String(err),
+        tone: 'error'
+      });
     }
+  });
+
+  onWaEvent<{ message?: string }>('call:recording_error', (ev) => {
+    emitOverlay({
+      type: 'toast',
+      title: 'Erro na gravação de chamada',
+      message: ev?.message || 'Não foi possível concluir a gravação.',
+      tone: 'error'
+    });
   });
 
   addAsyncMessageListener(async (msg) => {

@@ -11,6 +11,7 @@ interface Props {
 
 export function SettingsDrawer({ onClose, onOpenVault, onOpenCallRecordings }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const mountedAtRef = useRef(Date.now());
   const [portalRoot, setPortalRoot] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -51,8 +52,16 @@ export function SettingsDrawer({ onClose, onOpenVault, onOpenCallRecordings }: P
   }, [onClose]);
 
   return (
-    <div className="wap-backdrop wap-backdrop-right" onClick={onClose}>
+    <div
+      className="wap-backdrop wap-backdrop-right"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && Date.now() - mountedAtRef.current > 200) {
+          onClose();
+        }
+      }}
+    >
       <div
+        onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
         style={{
           width: 440,

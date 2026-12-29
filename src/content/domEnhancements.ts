@@ -21,6 +21,48 @@ let domObserver: MutationObserver | null = null;
 let injectTimer: number | null = null;
 let cachedWallpaperObjectUrl: string | null = null;
 let lastPersistedTheme: WaTheme | null = null;
+let settingsDelegateBound = false;
+let lastSettingsOpenAt = 0;
+const WAP_INSTANCE_ID = `wap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+function triggerOpenSettings(): void {
+  const now = Date.now();
+  if (now - lastSettingsOpenAt < 250) return;
+  lastSettingsOpenAt = now;
+  emitOverlay({ type: 'open_settings' });
+}
+
+function bindSettingsButtonDelegate(): void {
+  if (settingsDelegateBound) return;
+  settingsDelegateBound = true;
+
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.button !== 0) return;
+      const target = e.target as Element | null;
+      if (!target?.closest?.('#wap-settings-btn')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      triggerOpenSettings();
+    },
+    true
+  );
+
+  document.addEventListener(
+    'click',
+    (e) => {
+      const target = e.target as Element | null;
+      if (!target?.closest?.('#wap-settings-btn')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      triggerOpenSettings();
+    },
+    true
+  );
+}
 
 // Layer 2 DOM recovery cache (backs up visible messages in case Store misses revoke)
 interface DomMsgSnapshot {
@@ -406,23 +448,26 @@ function injectSideHeaderButtons(): void {
 
   const existing = document.getElementById('wap-side-toolbar');
   if (existing) {
-    if (
-      existing.parentElement === placement.container &&
-      existing.nextElementSibling === placement.beforeEl
-    ) {
+    if (existing.dataset.wapInstance !== WAP_INSTANCE_ID) {
+      // Remove stale DOM left over from a previous extension reload
+      existing.remove();
+    } else if (existing.parentElement === placement.container) {
+      // Never reparent an already-mounted toolbar (reparenting cancels clicks during hover/mousedown)
+      return;
+    } else {
+      if (placement.beforeEl && placement.beforeEl.parentElement === placement.container) {
+        placement.container.insertBefore(existing, placement.beforeEl);
+      } else {
+        placement.container.appendChild(existing);
+      }
       return;
     }
-    if (placement.beforeEl && placement.beforeEl.parentElement === placement.container) {
-      placement.container.insertBefore(existing, placement.beforeEl);
-    } else {
-      placement.container.appendChild(existing);
-    }
-    return;
   }
 
   const group = document.createElement('div');
   group.id = 'wap-side-toolbar';
   group.className = 'wap-side-toolbar';
+  group.dataset.wapInstance = WAP_INSTANCE_ID;
 
   if (currentSettings.buttons.newChatButton) {
     group.appendChild(
@@ -464,7 +509,7 @@ function injectSideHeaderButtons(): void {
   settingsBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     e.preventDefault();
-    emitOverlay({ type: 'open_settings' });
+    triggerOpenSettings();
   });
   group.appendChild(settingsBtn);
 
@@ -1529,6 +1574,7 @@ export function refreshDomEnhancements(settings: ExtensionSettings): void {
 
 export function startDomEnhancements(settings: ExtensionSettings): void {
   currentSettings = settings;
+  bindSettingsButtonDelegate();
   bindSendAndScrollListeners();
   bindContextMenuListeners();
   applyWallpaper(settings).catch(() => {});

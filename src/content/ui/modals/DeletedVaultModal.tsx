@@ -11,6 +11,7 @@ import {
 import {
   applyViewedIds,
   countUnreadRecords,
+  formatDeletedOrigin,
   isDeletedRecordUnread,
   recordRequiresMediaReveal
 } from '@shared/vaultUtils';
@@ -189,9 +190,14 @@ export function DeletedVaultModal({ onClose, onToast }: Props) {
     const q = search.trim().toLowerCase();
     if (!q) return true;
     const clean = sanitizeDeletedRecordDisplay(item);
+    const origin = formatDeletedOrigin(item);
     return (
       item.chatName.toLowerCase().includes(q) ||
       item.senderName.toLowerCase().includes(q) ||
+      (item.senderPhone || '').toLowerCase().includes(q) ||
+      origin.sourceBadge.toLowerCase().includes(q) ||
+      origin.primaryTitle.toLowerCase().includes(q) ||
+      origin.originLine.toLowerCase().includes(q) ||
       clean.text.toLowerCase().includes(q)
     );
   });
@@ -405,10 +411,7 @@ export function DeletedVaultModal({ onClose, onToast }: Props) {
                 isVideo && !hasRealVideo
                   ? (blobMime.startsWith('image/') && blobUrl ? blobUrl : previewDataUrl)
                   : previewDataUrl;
-              const titleName =
-                item.chatName && !item.chatName.endsWith('@lid')
-                  ? item.chatName
-                  : item.senderName || item.chatName;
+              const origin = formatDeletedOrigin(item);
               const downloadTarget = hasRealVideo
                 ? blobUrl
                 : isVideo
@@ -426,14 +429,14 @@ export function DeletedVaultModal({ onClose, onToast }: Props) {
                   data-vault-id={item.id}
                   className={`wap-card ${isUnread ? 'wap-card-unread' : ''}`}
                 >
-                  <div className="wap-row" style={{ justifyContent: 'space-between' }}>
+                  <div className="wap-row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
                     <div>
-                      <strong>{titleName}</strong>
-                      {item.senderName && item.senderName !== titleName && (
-                        <span className="wap-muted"> • {item.senderName}</span>
-                      )}
+                      <strong>{origin.primaryTitle}</strong>
+                      <div className="wap-muted" style={{ fontSize: 11.5, marginTop: 1 }}>
+                        {origin.originLine}
+                      </div>
                     </div>
-                    <div className="wap-row">
+                    <div className="wap-row" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                       {isUnread && (
                         <button
                           type="button"
@@ -448,6 +451,16 @@ export function DeletedVaultModal({ onClose, onToast }: Props) {
                       {isRecentlyViewed && (
                         <span className="wap-badge wap-badge-muted">Visto</span>
                       )}
+                      <span
+                        className="wap-badge"
+                        style={
+                          origin.sourceKind === 'status'
+                            ? { background: 'rgba(139, 92, 246, 0.2)', color: '#c4b5fd' }
+                            : undefined
+                        }
+                      >
+                        {origin.sourceBadge}
+                      </span>
                       <span className="wap-badge wap-badge-red">{TYPE_LABELS[item.type]}</span>
                       <button
                         className="wap-btn wap-btn-danger wap-btn-sm"

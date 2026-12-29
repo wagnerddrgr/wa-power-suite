@@ -112,4 +112,5 @@ export type CallRecordingSavedEvent = {
   record: CallRecordingRecord;
   base64Data?: string;
   downloaded?: boolean;
+  shouldDownload?: boolean;
 };

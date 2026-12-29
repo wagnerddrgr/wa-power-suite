@@ -197,6 +197,8 @@ body.dark .wap-native-btn:hover {
 }
 
 .wap-side-toolbar {
+  position: relative;
+  z-index: 5;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -229,12 +231,15 @@ body.dark .wap-native-btn:hover {
   transition: background-color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
 }
 
+.wap-brand-btn * {
+  pointer-events: none;
+}
+
 .wap-brand-btn svg {
   width: 13px;
   height: 13px;
   display: block;
   flex-shrink: 0;
-  pointer-events: none;
 }
 
 .wap-brand-btn:hover {

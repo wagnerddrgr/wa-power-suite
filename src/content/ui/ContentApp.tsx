@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatCallDuration } from '@shared/mediaUtils';
+import {
+  getOnboardingCompleted,
+  getSettings,
+  onSettingsChanged,
+  setOnboardingCompleted
+} from '@shared/storage';
 import type { ActiveChatInfo, CallStatePayload } from '@shared/types';
 import { onWaEvent, waBridge } from '../bridge';
 import { onOverlay } from '../eventBus';
@@ -7,6 +13,7 @@ import { AiAssistantModal } from './modals/AiAssistantModal';
 import { CallRecordingsModal } from './modals/CallRecordingsModal';
 import { ChatInfoDrawer } from './modals/ChatInfoDrawer';
 import { DeletedVaultModal } from './modals/DeletedVaultModal';
+import { GeminiOnboardingModal } from './modals/GeminiOnboardingModal';
 import { NewChatModal } from './modals/NewChatModal';
 import { QuickRepliesModal } from './modals/QuickRepliesModal';
 import { SaveContactModal } from './modals/SaveContactModal';
@@ -23,7 +30,8 @@ type ActiveModal =
   | 'chat_info'
   | 'vault'
   | 'call_recordings'
-  | 'settings';
+  | 'settings'
+  | 'onboarding';
 
 interface ToastItem {
   id: number;
@@ -32,10 +40,36 @@ interface ToastItem {
   tone: 'info' | 'success' | 'error';
 }
 
+const CALL_BAR_POS_KEY = 'wap_call_bar_pos';
+
+function formatBytesCompact(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function loadCallBarPos(): { x: number; y: number } | null {
+  try {
+    const raw = window.localStorage.getItem(CALL_BAR_POS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown };
+    if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+      return {
+        x: Math.max(8, Math.min(window.innerWidth - 180, parsed.x)),
+        y: Math.max(8, Math.min(window.innerHeight - 52, parsed.y))
+      };
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
+
 export function ContentApp() {
   const [modal, setModal] = useState<ActiveModal>(null);
   const [chatInfo, setChatInfo] = useState<ActiveChatInfo | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [callRecordingEnabled, setCallRecordingEnabled] = useState(true);
   const [callState, setCallState] = useState<CallStatePayload>({
     active: false,
     recording: false,
@@ -43,6 +77,12 @@ export function ContentApp() {
   });
   const [wantVideo, setWantVideo] = useState(true);
   const [nowTick, setNowTick] = useState(Date.now());
+  const [barPinned, setBarPinned] = useState(false);
+  const [barPos, setBarPos] = useState<{ x: number; y: number } | null>(() => loadCallBarPos());
+  const [isDraggingBar, setIsDraggingBar] = useState(false);
+
+  const callBarRef = useRef<HTMLDivElement | null>(null);
+  const dragOffsetRef = useRef<{ dx: number; dy: number } | null>(null);
 
   const pushToast = useCallback(
     (title: string, message?: string, tone: 'info' | 'success' | 'error' = 'info') => {
@@ -66,11 +106,42 @@ export function ContentApp() {
   }, []);
 
   useEffect(() => {
+    getSettings()
+      .then((s) => setCallRecordingEnabled(Boolean(s.callRecording?.enabled)))
+      .catch(() => {});
+    return onSettingsChanged((s) => {
+      setCallRecordingEnabled(Boolean(s.callRecording?.enabled));
+    });
+  }, []);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      Promise.all([getOnboardingCompleted(), getSettings()])
+        .then(([done, settings]) => {
+          if (done) return;
+          if (settings.ai.geminiApiKey.trim() || settings.ai.openaiApiKey.trim()) {
+            setOnboardingCompleted(true).catch(() => {});
+            return;
+          }
+          setModal((prev) => prev ?? 'onboarding');
+        })
+        .catch(() => {});
+    }, 1200);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
     waBridge.getCallState().then(setCallState).catch(() => {});
     const offCall = onWaEvent<CallStatePayload>('call:state', (next) => {
       setCallState(next);
     });
-    return offCall;
+    const offReady = onWaEvent('bridge:ready', () => {
+      waBridge.getCallState().then(setCallState).catch(() => {});
+    });
+    return () => {
+      offCall();
+      offReady();
+    };
   }, []);
 
   useEffect(() => {
@@ -78,6 +149,71 @@ export function ContentApp() {
     const t = window.setInterval(() => setNowTick(Date.now()), 1000);
     return () => window.clearInterval(t);
   }, [callState.recording]);
+
+  useEffect(() => {
+    const onResize = () => {
+      setBarPos((prev) => {
+        if (!prev) return null;
+        const rect = callBarRef.current?.getBoundingClientRect();
+        const w = rect?.width ?? 240;
+        const h = rect?.height ?? 44;
+        return {
+          x: Math.max(8, Math.min(window.innerWidth - w - 8, prev.x)),
+          y: Math.max(8, Math.min(window.innerHeight - h - 8, prev.y))
+        };
+      });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const handleBarPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, input, label, a')) return;
+    const bar = callBarRef.current;
+    if (!bar) return;
+    const rect = bar.getBoundingClientRect();
+    dragOffsetRef.current = { dx: e.clientX - rect.left, dy: e.clientY - rect.top };
+    setIsDraggingBar(true);
+    try {
+      bar.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors
+    }
+    setBarPos({ x: rect.left, y: rect.top });
+  };
+
+  const handleBarPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragOffsetRef.current) return;
+    const bar = callBarRef.current;
+    const w = bar?.getBoundingClientRect().width ?? 240;
+    const h = bar?.getBoundingClientRect().height ?? 44;
+    const nextX = Math.max(8, Math.min(window.innerWidth - w - 8, e.clientX - dragOffsetRef.current.dx));
+    const nextY = Math.max(8, Math.min(window.innerHeight - h - 8, e.clientY - dragOffsetRef.current.dy));
+    setBarPos({ x: nextX, y: nextY });
+  };
+
+  const handleBarPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragOffsetRef.current) return;
+    dragOffsetRef.current = null;
+    setIsDraggingBar(false);
+    try {
+      callBarRef.current?.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors
+    }
+    setBarPos((prev) => {
+      if (prev) {
+        try {
+          window.localStorage.setItem(CALL_BAR_POS_KEY, JSON.stringify(prev));
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      return prev;
+    });
+  };
 
   useEffect(() => {
     return onOverlay((ev) => {
@@ -107,7 +243,7 @@ export function ContentApp() {
           setModal('call_recordings');
           break;
         case 'open_settings':
-          setModal((prev) => (prev === 'settings' ? null : 'settings'));
+          setModal('settings');
           break;
         case 'toast':
           pushToast(ev.title, ev.message, ev.tone ?? 'info');
@@ -153,15 +289,31 @@ export function ContentApp() {
         ))}
       </div>
 
-      {(callState.active || callState.recording) && (
-        <div className="wap-call-bar">
+      {callRecordingEnabled && (callState.active || callState.recording || barPinned) && (
+        <div
+          ref={callBarRef}
+          className={`wap-call-bar ${isDraggingBar ? 'wap-call-bar-dragging' : ''}`}
+          style={
+            barPos
+              ? { left: barPos.x, top: barPos.y, bottom: 'auto', transform: 'none' }
+              : undefined
+          }
+          onPointerDown={handleBarPointerDown}
+          onPointerMove={handleBarPointerMove}
+          onPointerUp={handleBarPointerUp}
+          onPointerCancel={handleBarPointerUp}
+          title="Arraste para mover a barra de gravação"
+        >
+          <span className="wap-call-drag-handle" aria-hidden="true">⋮⋮</span>
           <span className={`wap-call-dot ${callState.recording ? 'wap-call-dot-rec' : ''}`} />
           <span className="wap-call-text">
             {callState.recording
-              ? `Gravando ${elapsed}`
-              : `Chamada ativa${callState.contactName ? ` • ${callState.contactName}` : ''}`}
+              ? `Gravando ${elapsed}${callState.recordedBytes && callState.recordedBytes > 0 ? ` • ${formatBytesCompact(callState.recordedBytes)}` : ''} • ${callState.hasRemoteAudio ? 'Remoto + Mic' : 'Mic'}`
+              : callState.active
+                ? `Chamada ativa${callState.contactName ? ` • ${callState.contactName}` : ''}`
+                : 'Gravação de chamada'}
           </span>
-          {!callState.recording && callState.hasVideo && (
+          {!callState.recording && (callState.hasVideo || barPinned) && (
             <label className="wap-call-check">
               <input
                 type="checkbox"
@@ -180,9 +332,22 @@ export function ContentApp() {
               ● Gravar
             </button>
           )}
+          {!callState.active && !callState.recording && barPinned && (
+            <button
+              type="button"
+              className="wap-call-bar-dismiss"
+              title="Ocultar barra flutuante"
+              onClick={() => setBarPinned(false)}
+            >
+              ×
+            </button>
+          )}
         </div>
       )}
 
+      {modal === 'onboarding' && (
+        <GeminiOnboardingModal onClose={() => setModal(null)} onToast={pushToast} />
+      )}
       {modal === 'ai' && (
         <AiAssistantModal
           chatInfo={chatInfo}
@@ -222,7 +387,18 @@ export function ContentApp() {
         <DeletedVaultModal onClose={() => setModal(null)} onToast={pushToast} />
       )}
       {modal === 'call_recordings' && (
-        <CallRecordingsModal onClose={() => setModal(null)} onToast={pushToast} />
+        <CallRecordingsModal
+          callState={callState}
+          wantVideo={wantVideo}
+          onChangeWantVideo={setWantVideo}
+          elapsed={elapsed}
+          barPinned={barPinned}
+          onTogglePinBar={() => setBarPinned((prev) => !prev)}
+          onStartRec={handleStartRec}
+          onStopRec={handleStopRec}
+          onClose={() => setModal(null)}
+          onToast={pushToast}
+        />
       )}
       {modal === 'settings' && (
         <SettingsDrawer

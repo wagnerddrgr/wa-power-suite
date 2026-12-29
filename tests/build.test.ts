@@ -18,6 +18,7 @@ describe('build artifacts', () => {
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.version).toBe(pkg.version);
     expect(manifest.update_url).toMatch(/^https:\/\/.*updates\.xml$/);
+    expect(manifest.content_security_policy?.extension_pages).toContain("'wasm-unsafe-eval'");
 
     const requiredFiles = [
       manifest.background.service_worker,
@@ -48,6 +49,7 @@ describe('build artifacts', () => {
     expect(manifest.browser_specific_settings?.gecko?.update_url).toMatch(
       /^https:\/\/.*firefox-updates\.json$/
     );
+    expect(manifest.content_security_policy?.extension_pages).toContain("'wasm-unsafe-eval'");
     expect(manifest.background?.scripts).toEqual(['background.js']);
     expect(manifest.background?.service_worker).toBeUndefined();
     expect(manifest.sidebar_action?.default_panel).toBe('sidepanel.html');
@@ -76,12 +78,15 @@ describe('build artifacts', () => {
     }
   });
 
-  it('does not contain unsafe eval() in content or injected scripts for Chrome and Firefox', () => {
+  it('does not contain unsafe eval() in content/injected scripts or dynamic import()/DOM preload in background.js', () => {
     for (const dir of [distDir, distFirefoxDir]) {
       for (const file of ['content.js', 'early.js', 'injected.js']) {
         const code = fs.readFileSync(path.join(dir, file), 'utf8');
         expect(code).not.toMatch(/\beval\s*\(/);
       }
+      const bgCode = fs.readFileSync(path.join(dir, 'background.js'), 'utf8');
+      expect(bgCode).not.toMatch(/\bimport\s*\(/);
+      expect(bgCode).not.toContain('document.getElementsByTagName');
     }
   });
 

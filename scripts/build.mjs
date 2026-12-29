@@ -96,11 +96,12 @@ fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
 const sharedAlias = {
-  '@shared': path.join(root, 'src', 'shared')
+  '@shared': path.join(root, 'src', 'shared'),
+  '@aac-wasm': path.join(root, 'node_modules', '@audio', 'encode-aac', 'src', 'aac.wasm.js')
 };
 
-// 1) App pages (Popup + SidePanel) + Background Script (ESM)
-console.log('[build] 1/4 Popup, SidePanel & Background...');
+// 1) App pages (Popup + SidePanel)
+console.log('[build] 1/5 Popup & SidePanel...');
 await build({
   root,
   base: './',
@@ -115,15 +116,11 @@ await build({
     rollupOptions: {
       input: {
         popup: path.join(root, 'src', 'ui', 'popup.html'),
-        sidepanel: path.join(root, 'src', 'ui', 'sidepanel.html'),
-        background: path.join(root, 'src', 'background', 'index.ts')
+        sidepanel: path.join(root, 'src', 'ui', 'sidepanel.html')
       },
       output: {
         format: 'es',
-        entryFileNames: (chunkInfo) => {
-          if (chunkInfo.name === 'background') return 'background.js';
-          return 'assets/[name]-[hash].js';
-        },
+        entryFileNames: 'assets/[name]-[hash].js',
         chunkFileNames: 'assets/[name]-[hash].js',
         assetFileNames: 'assets/[name]-[hash].[ext]'
       }
@@ -143,8 +140,33 @@ for (const page of ['popup.html', 'sidepanel.html']) {
 }
 fs.rmSync(path.join(outDir, 'src'), { recursive: true, force: true });
 
-// 2) Content script principal (IIFE, com React + Shadow DOM CSS inline)
-console.log('[build] 2/4 Content Script (IIFE)...');
+// 2) Background Service Worker (standalone single-file ESM: zero dynamic import(), zero DOM preload helper)
+console.log('[build] 2/5 Background Service Worker (ESM standalone)...');
+await build({
+  root,
+  configFile: false,
+  resolve: { alias: sharedAlias },
+  build: {
+    outDir,
+    emptyOutDir: false,
+    target: viteTarget,
+    minify: 'esbuild',
+    modulePreload: false,
+    lib: {
+      entry: path.join(root, 'src', 'background', 'index.ts'),
+      formats: ['es'],
+      fileName: () => 'background.js'
+    },
+    rollupOptions: {
+      output: {
+        inlineDynamicImports: true
+      }
+    }
+  }
+});
+
+// 3) Content script principal (IIFE, com React + Shadow DOM CSS inline)
+console.log('[build] 3/5 Content Script (IIFE)...');
 await build({
   root,
   configFile: false,
@@ -172,8 +194,8 @@ await build({
   }
 });
 
-// 3) Early content script (IIFE)
-console.log('[build] 3/4 Early Content Script (IIFE)...');
+// 4) Early content script (IIFE)
+console.log('[build] 4/5 Early Content Script (IIFE)...');
 await build({
   root,
   configFile: false,
@@ -197,8 +219,8 @@ await build({
   }
 });
 
-// 4) MAIN world bridge (IIFE, zero React)
-console.log('[build] 4/4 MAIN World Bridge (IIFE)...');
+// 5) MAIN world bridge (IIFE, zero React)
+console.log('[build] 5/5 MAIN World Bridge (IIFE)...');
 await build({
   root,
   configFile: false,

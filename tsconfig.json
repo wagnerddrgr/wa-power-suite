@@ -16,7 +16,8 @@
     "types": ["chrome", "node", "vitest/globals"],
     "baseUrl": ".",
     "paths": {
-      "@shared/*": ["src/shared/*"]
+      "@shared/*": ["src/shared/*"],
+      "@aac-wasm": ["node_modules/@audio/encode-aac/src/aac.wasm.js"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts"]

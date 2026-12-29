@@ -17,7 +17,8 @@ export const STORAGE_KEYS = {
   activityLog: 'wap_activity_log',
   updateState: 'wap_update_state',
   wallpaperDataUrl: 'wap_wallpaper_data_url',
-  waTheme: 'wap_wa_theme'
+  waTheme: 'wap_wa_theme',
+  onboardingCompleted: 'wap_onboarding_completed'
 } as const;
 
 const MAX_ACTIVITY_LOG = 200;
@@ -152,4 +153,15 @@ export function onWaThemeChanged(cb: (theme: WaTheme) => void): () => void {
   };
   storage.onChanged.addListener(listener);
   return () => storage.onChanged.removeListener(listener);
+}
+
+export async function getOnboardingCompleted(): Promise<boolean> {
+  if (!hasExtStorage()) return true;
+  const res = await getExtApi()!.storage.local.get(STORAGE_KEYS.onboardingCompleted);
+  return Boolean(res[STORAGE_KEYS.onboardingCompleted]);
+}
+
+export async function setOnboardingCompleted(done: boolean): Promise<void> {
+  if (!hasExtStorage()) return;
+  await getExtApi()!.storage.local.set({ [STORAGE_KEYS.onboardingCompleted]: done });
 }

@@ -96,8 +96,10 @@ export interface CallStatePayload {
   active: boolean;
   recording: boolean;
   hasVideo: boolean;
+  hasRemoteAudio?: boolean;
   startedAt?: number;
   recordingStartedAt?: number;
+  recordedBytes?: number;
   contactName?: string;
 }
 
@@ -140,6 +142,7 @@ export interface ContactNote {
 }
 
 export type DeletedMessageType = 'text' | 'audio' | 'ptt' | 'image' | 'video' | 'other';
+export type DeletedMessageSourceKind = 'status' | 'group' | 'channel' | 'chat';
 
 export interface DeletedMessageRecord {
   id: string;
@@ -147,6 +150,8 @@ export interface DeletedMessageRecord {
   chatName: string;
   senderId: string;
   senderName: string;
+  senderPhone?: string;
+  sourceKind?: DeletedMessageSourceKind;
   type: DeletedMessageType;
   body: string;
   caption?: string;

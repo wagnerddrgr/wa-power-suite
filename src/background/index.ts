@@ -6,6 +6,12 @@ import {
 } from '@shared/extApi';
 import { getSettings, onSettingsChanged, getTasks } from '@shared/storage';
 import type { AiAssistAction, TaskItem } from '@shared/types';
+import {
+  closeAacSession,
+  encodeAacChunk,
+  flushAacSession,
+  initAacSession
+} from './aacEncoderService';
 import { runAiAssistant, transcribeAudio, translateText } from './aiService';
 import { UPDATE_ALARM_NAME, checkForUpdates, scheduleUpdateAlarm } from './updateChecker';
 
@@ -13,8 +19,20 @@ const TASK_ALARM_PREFIX = 'wap-task:';
 const activityCooldown = new Map<string, number>();
 const ext = getExtApi()!;
 
-ext.runtime.onInstalled.addListener(() => {
+async function reloadOpenWhatsAppTabs(): Promise<void> {
+  const tabs = await ext.tabs.query({ url: 'https://web.whatsapp.com/*' });
+  for (const tab of tabs) {
+    if (typeof tab.id === 'number') {
+      await ext.tabs.reload(tab.id).catch(() => {});
+    }
+  }
+}
+
+ext.runtime.onInstalled.addListener((details) => {
   scheduleUpdateAlarm().catch(console.error);
+  if (details?.reason === 'install' || details?.reason === 'update') {
+    reloadOpenWhatsAppTabs().catch(console.error);
+  }
 });
 
 ext.runtime.onStartup.addListener(() => {
@@ -143,6 +161,45 @@ addAsyncMessageListener(async (message, sender) => {
         saveAs: true
       });
       return { ok: true, downloadId };
+    }
+
+    case 'DOWNLOAD_CALL_RECORDING': {
+      if (!message.dataUrl || !message.filename) {
+        throw new Error('Dados inválidos para download da gravação.');
+      }
+      const downloadId = await ext.downloads.download({
+        url: String(message.dataUrl),
+        filename: String(message.filename),
+        saveAs: false
+      });
+      return { ok: true, downloadId };
+    }
+
+    case 'AAC_ENC_INIT': {
+      const res = await initAacSession(
+        Number(message.sampleRate) || 48000,
+        Number(message.channels) || 1,
+        Number(message.bitrateKbps) || 128
+      );
+      return { ok: true, ...res };
+    }
+
+    case 'AAC_ENC_CHUNK': {
+      const adtsBase64 = await encodeAacChunk(
+        String(message.sessionId || ''),
+        String(message.pcmBase64 || '')
+      );
+      return { ok: true, adtsBase64 };
+    }
+
+    case 'AAC_ENC_FLUSH': {
+      const adtsBase64 = await flushAacSession(String(message.sessionId || ''));
+      return { ok: true, adtsBase64 };
+    }
+
+    case 'AAC_ENC_CLOSE': {
+      closeAacSession(String(message.sessionId || ''));
+      return { ok: true };
     }
 
     case 'FETCH_BINARY_URL': {

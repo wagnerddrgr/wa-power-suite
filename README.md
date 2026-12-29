@@ -1,6 +1,6 @@
 # WA Power Suite — Extensão Chrome e Firefox para WhatsApp Web
 
-**Versão:** `1.0.6`
+**Versão:** `1.0.13`
 
 Extensão para **Google Chrome** (e navegadores Chromium como Edge e Brave) e **Mozilla Firefox 128+** (Manifest V3) que adiciona recursos avançados de **privacidade**, **gravação silenciosa de chamadas**, **customizações**, **botões adicionais**, **inteligência artificial**, **exportação de dados** e **atualização fora da loja** diretamente no WhatsApp Web.
 
@@ -26,6 +26,7 @@ A interface acompanha automaticamente o **tema claro ou escuro** do WhatsApp Web
   - Botões para **reproduzir áudio/vídeo**, **exibir imagem** e **baixar a mídia** tanto no Cofre quanto diretamente na conversa.
   - Captura automática e silenciosa de áudios assim que chegam, garantindo recuperação mesmo sem interação prévia.
   - Recuperação em **qualidade original** (descriptografia direta da mídia real, evitando prévias borradas e validando o formato para não confundir miniaturas JPEG com arquivos de vídeo `.mp4`).
+  - Identificação clara da **origem do item apagado**: mostra selo e linha indicando se veio de **Status (Stories)**, **Grupo** (com o remetente), **Canal** ou **Conversa privada** (com nome e telefone quando disponíveis).
   - Contador (**badge**) inteligente no ícone do Cofre que mostra **apenas itens novos (não visualizados)** e desconta em tempo real conforme você visualiza no Cofre ou abre/reproduz a mídia inline, com filtro **Novas** e opção **Marcar tudo como visto**.
 - **Desfocar nomes dos contatos** (revela ao passar o mouse).
 - **Desfocar fotos dos contatos** (revela ao passar o mouse).
@@ -45,9 +46,9 @@ A interface acompanha automaticamente o **tema claro ou escuro** do WhatsApp Web
 
 ### Gravação Silenciosa de Chamadas (Voz e Vídeo)
 - **100% local e silenciosa**: nenhum aviso, som ou sinalização é enviado para a outra parte.
-- **Gravação automática ou sob demanda**: barra flutuante exibida durante chamadas ativas para iniciar, pausar/parar e acompanhar o tempo decorrido.
-- **Suporte a voz e vídeo**: opção de capturar o vídeo remoto junto com a câmera local em Picture-in-Picture (PiP), com fallback compatível com Chrome (`captureStream`) e Firefox (`mozCaptureStream`).
-- **Salvamento local em `.webm` ou `.ogg`**: opção de download automático ao encerrar a chamada ou download sob demanda (usa `.ogg` automaticamente quando o navegador gravar áudio nesse formato).
+- **Gravação automática ou sob demanda**: **barra flutuante móvel** (arraste para qualquer lugar da tela — a posição fica salva automaticamente), exibindo tempo e tamanho gravado em tempo real, além do botão manual **"● Gravar chamada agora"** e **"📌 Barra flutuante"** dentro do modal de Gravações.
+- **Suporte a voz e vídeo**: compõe automaticamente a **câmera remota em tela cheia** com a **câmera local em miniatura (PiP) no canto inferior direito** (mesmo quando a câmera remota aparece via `<video>` ou `<canvas>` ou entra no meio da chamada) e captura **áudio local (microfone) + áudio remoto em qualquer dispositivo de saída** (fones de ouvido, Bluetooth, USB, caixas de som) via interceptação passiva de WebRTC e Web Audio API.
+- **Salvamento local 100% compatível com WhatsApp (`.mp4` / `.m4a`)**: gera **MP4 ISO padrão não-fragmentado com FastStart** (`moov` no início, vídeo **H.264 `avc1`** em **bitrate variável VBR** otimizado para arquivos leves + áudio **AAC-LC `mp4a.40.2`**) usando WebCodecs + `mp4-muxer` e codificação AAC-LC híbrida (nativa no Windows/macOS e em WebAssembly no Linux/Firefox), garantindo envio e reprodução direta como mídia no WhatsApp.
 - **Biblioteca de Gravações**: modal dedicado com player integrado de áudio/vídeo, duração e opção de baixar ou excluir cada gravação do cofre local.
 
 ---
@@ -72,7 +73,8 @@ A interface acompanha automaticamente o **tema claro ou escuro** do WhatsApp Web
 - **Iniciar Nova Conversa**: abre conversa diretamente com um número não salvo na agenda.
 - **Cofre de Mensagens Apagadas**: acesso rápido ao cofre com badge em tempo real contando apenas itens novos (desconta automaticamente ao visualizar ou abrir/reproduzir a mídia), filtro **Novas** e botão **Marcar tudo como visto**.
 - **Gravações de Chamadas**: acesso rápido às gravações de voz e vídeo.
-- **Botão verde `⚡ WA` (Configurações)**: abre diretamente o **painel lateral de configurações dentro do próprio WhatsApp Web** (funciona em abas normais, modo App/PWA, Chrome e Firefox), mantendo o acesso também pelo ícone da extensão na barra do navegador.
+- **Botão verde `⚡ WA` (Configurações)**: abre diretamente o **painel lateral de configurações dentro do próprio WhatsApp Web** (funciona em abas normais, modo App/PWA, Chrome, Brave e Firefox, com captura reforçada de clique), mantendo o acesso também pelo ícone da extensão na barra do navegador.
+- **Recarregamento automático e onboarding de IA**: ao instalar ou atualizar a extensão, abas abertas do WhatsApp Web são recarregadas automaticamente; no primeiro acesso (quando ainda não há chave configurada), um assistente rápido oferece configurar a chave gratuita do **Google Gemini** (com link direto para o Google AI Studio).
 
 **Cabeçalho da conversa ativa:**
 - **Fixar / Desafixar Conversa**.
@@ -156,9 +158,10 @@ Caso apareça um aviso amarelo ao abrir o popup da extensão, clique em **Permit
 ---
 
 ### 4. Primeiros passos
-1. Com o WhatsApp Web aberto (`https://web.whatsapp.com`), recarregue a página (`F5`).
-2. Clique no **botão verde `⚡ WA`** no topo da lista de conversas (ao lado do logo *WhatsApp*) para abrir todas as configurações direto dentro da página — funciona em abas normais e em janelas no modo App/PWA.
-3. *(Opcional)* Para usar o **Assistente de IA** e a **Transcrição de Áudio**, acesse a aba **Botões & IA** e informe sua chave do [Google Gemini](https://aistudio.google.com/apikey) ou da [OpenAI](https://platform.openai.com/api-keys). A **tradução de mensagens** já funciona gratuitamente sem precisar de chave.
+1. Ao instalar ou atualizar a extensão, qualquer aba aberta de `https://web.whatsapp.com` é **recarregada automaticamente**.
+2. Na primeira abertura (se nenhuma chave de IA estiver salva), aparecerá uma janela rápida oferecendo configurar sua chave gratuita do [Google Gemini](https://aistudio.google.com/apikey) — você pode salvar na hora ou clicar em **Configurar depois**.
+3. Clique no **botão verde `⚡ WA`** no topo da lista de conversas (ao lado do logo *WhatsApp*) para abrir todas as configurações direto dentro da página — funciona em abas normais e em janelas no modo App/PWA.
+4. *(Opcional)* Para usar **OpenAI (GPT + Whisper)** em vez de Gemini, acesse a aba **Botões & IA** e informe sua chave da [OpenAI Platform](https://platform.openai.com/api-keys). A **tradução de mensagens** já funciona gratuitamente sem precisar de chave.
 
 ---
 

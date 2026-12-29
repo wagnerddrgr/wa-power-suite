@@ -1,5 +1,6 @@
 import { toImageDataUrl } from '@shared/mediaUtils';
-import type { DeletedMessageType } from '@shared/types';
+import type { DeletedMessageSourceKind, DeletedMessageType } from '@shared/types';
+import { inferDeletedSourceKind } from '@shared/vaultUtils';
 import { discoverModules, jidToString, safeModelsArray } from './waStore';
 import { blobToBase64, extractBlobFromMsg } from './waMedia';
 import { getStealthState } from './waStealth';
@@ -13,6 +14,8 @@ interface CachedMsg {
   chatName: string;
   senderId: string;
   senderName: string;
+  senderPhone?: string;
+  sourceKind: DeletedMessageSourceKind;
   type: DeletedMessageType;
   body: string;
   caption?: string;
@@ -76,21 +79,133 @@ async function tryCaptureMedia(msg: any): Promise<{ base64: string; mimetype: st
   return null;
 }
 
-function resolveFriendlyName(msg: any, chatId: string): string {
+function isRawJid(val: string | undefined | null): boolean {
+  if (!val) return true;
+  const s = String(val).trim();
+  if (!s) return true;
+  return (
+    s.includes('status@broadcast') ||
+    /@(c\.us|s\.whatsapp\.net|lid|g\.us|newsletter|broadcast)$/i.test(s)
+  );
+}
+
+function extractPhoneFromWid(widOrId: any, contact?: any): string | undefined {
+  const candidates = [
+    contact?.phoneNumber,
+    contact?.userid,
+    typeof widOrId === 'string' ? widOrId : jidToString(widOrId)
+  ];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const s = jidToString(raw);
+    if (!s || s.includes('status@broadcast') || s.endsWith('@g.us') || s.endsWith('@newsletter') || s.endsWith('@lid')) {
+      continue;
+    }
+    const digits = s.split('@')[0].split(':')[0].replace(/\D/g, '');
+    if (digits.length >= 7 && digits.length <= 15) {
+      return `+${digits}`;
+    }
+  }
+  return undefined;
+}
+
+function resolveContactAndPhone(widOrId: any, msg?: any): { name?: string; phone?: string } {
   const mods = discoverModules();
-  const remoteWid = msg.id?.remote ?? msg.from;
-  const chat = msg.chat ?? (remoteWid ? mods.ChatCollection?.get?.(remoteWid) : undefined);
-  const contact = remoteWid ? mods.ContactCollection?.get?.(remoteWid) : undefined;
+  const idStr = jidToString(widOrId);
+  const userPart = idStr.split('@')[0].split(':')[0];
+
+  let contact = widOrId ? mods.ContactCollection?.get?.(widOrId) : undefined;
+  if (!contact && idStr) {
+    contact = safeModelsArray(mods.ContactCollection).find((c: any) => {
+      const cid = jidToString(c?.id);
+      if (cid === idStr) return true;
+      const cUser = cid.split('@')[0].split(':')[0];
+      return Boolean(userPart && cUser === userPart && !idStr.includes('status@broadcast'));
+    });
+  }
+
+  const candidate =
+    contact?.name ||
+    contact?.formattedName ||
+    contact?.shortName ||
+    contact?.pushname ||
+    contact?.verifiedName ||
+    msg?.senderObj?.name ||
+    msg?.senderObj?.formattedName ||
+    msg?.senderObj?.shortName ||
+    msg?.senderObj?.pushname ||
+    msg?.senderObj?.verifiedName ||
+    msg?.notifyName;
+
+  const name = candidate && !isRawJid(String(candidate)) ? String(candidate).trim() : undefined;
+  const phone = extractPhoneFromWid(widOrId, contact);
+  return { name, phone };
+}
+
+function resolveChatFriendlyName(widOrId: any, msg?: any): string | undefined {
+  const mods = discoverModules();
+  const chat = msg?.chat ?? (widOrId ? mods.ChatCollection?.get?.(widOrId) : undefined);
   const candidate =
     chat?.formattedTitle ||
     chat?.name ||
-    contact?.name ||
-    contact?.formattedName ||
-    contact?.pushname ||
-    msg.notifyName ||
-    msg.senderObj?.name ||
-    msg.senderObj?.pushname;
-  return candidate ? String(candidate) : chatId;
+    chat?.groupMetadata?.subject ||
+    chat?.contact?.name ||
+    chat?.contact?.formattedName ||
+    chat?.contact?.pushname;
+  if (candidate && !isRawJid(String(candidate))) return String(candidate).trim();
+  return undefined;
+}
+
+function resolveOriginFields(msg: any, chatId: string, senderId: string): {
+  sourceKind: DeletedMessageSourceKind;
+  chatName: string;
+  senderName: string;
+  senderPhone?: string;
+} {
+  const sourceKind = inferDeletedSourceKind(chatId);
+  const remoteWid = msg?.id?.remote ?? msg?.from;
+  const authorWid = msg?.author ?? msg?.id?.participant ?? msg?.from;
+
+  if (sourceKind === 'status') {
+    const authorInfo = resolveContactAndPhone(authorWid ?? senderId, msg);
+    return {
+      sourceKind,
+      chatName: 'Status (Stories)',
+      senderName: authorInfo.name || authorInfo.phone || senderId,
+      senderPhone: authorInfo.phone
+    };
+  }
+
+  if (sourceKind === 'group') {
+    const groupName = resolveChatFriendlyName(remoteWid ?? chatId, msg) || chatId;
+    const authorInfo = resolveContactAndPhone(authorWid ?? senderId, msg);
+    return {
+      sourceKind,
+      chatName: groupName,
+      senderName: authorInfo.name || authorInfo.phone || senderId,
+      senderPhone: authorInfo.phone
+    };
+  }
+
+  if (sourceKind === 'channel') {
+    const channelName = resolveChatFriendlyName(remoteWid ?? chatId, msg) || chatId;
+    return {
+      sourceKind,
+      chatName: channelName,
+      senderName: channelName,
+      senderPhone: undefined
+    };
+  }
+
+  const chatFriendly = resolveChatFriendlyName(remoteWid ?? chatId, msg);
+  const contactInfo = resolveContactAndPhone(remoteWid ?? senderId, msg);
+  const resolvedName = chatFriendly || contactInfo.name || contactInfo.phone || chatId;
+  return {
+    sourceKind,
+    chatName: resolvedName,
+    senderName: contactInfo.name || resolvedName,
+    senderPhone: contactInfo.phone
+  };
 }
 
 function cacheIncomingMsg(msg: any): void {
@@ -128,20 +243,16 @@ function cacheIncomingMsg(msg: any): void {
     }
   }
 
-  const chatName = resolveFriendlyName(msg, chatId);
-  const senderName =
-    msg.senderObj?.name ||
-    msg.senderObj?.pushname ||
-    msg.notifyName ||
-    chatName ||
-    senderId;
+  const origin = resolveOriginFields(msg, chatId, senderId);
 
   const entry: CachedMsg = {
     id,
     chatId,
-    chatName,
+    chatName: origin.chatName,
     senderId,
-    senderName: String(senderName),
+    senderName: origin.senderName,
+    senderPhone: origin.senderPhone,
+    sourceKind: origin.sourceKind,
     type,
     body: cleanBody,
     caption: cleanCaption,
@@ -243,6 +354,25 @@ async function emitRecovered(cached: CachedMsg, emit: EmitFn): Promise<void> {
       }
     }
   }
+  // Re-resolve origin/contact if cached name was still a raw JID before hydration finished
+  const origMsgForMeta = msgObjById.get(cached.id);
+  if (
+    isRawJid(latest.chatName) ||
+    isRawJid(latest.senderName) ||
+    (!latest.senderPhone && latest.sourceKind !== 'channel')
+  ) {
+    const refreshed = resolveOriginFields(origMsgForMeta, latest.chatId, latest.senderId);
+    if (!isRawJid(refreshed.chatName) || latest.sourceKind === 'status') {
+      latest.chatName = refreshed.chatName;
+    }
+    if (!isRawJid(refreshed.senderName)) {
+      latest.senderName = refreshed.senderName;
+    }
+    if (refreshed.senderPhone && !latest.senderPhone) {
+      latest.senderPhone = refreshed.senderPhone;
+    }
+  }
+
   emit('msg:recovered', {
     record: {
       id: latest.id,
@@ -250,6 +380,8 @@ async function emitRecovered(cached: CachedMsg, emit: EmitFn): Promise<void> {
       chatName: latest.chatName,
       senderId: latest.senderId,
       senderName: latest.senderName,
+      senderPhone: latest.senderPhone,
+      sourceKind: latest.sourceKind,
       type: latest.type,
       body: latest.body,
       caption: latest.caption,
