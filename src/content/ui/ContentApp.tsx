@@ -79,6 +79,7 @@ export function ContentApp() {
   const [wantVideo, setWantVideo] = useState(true);
   const [nowTick, setNowTick] = useState(Date.now());
   const [barPinned, setBarPinned] = useState(false);
+  const [barDismissedForCallAt, setBarDismissedForCallAt] = useState<number | null>(null);
   const [barPos, setBarPos] = useState<{ x: number; y: number } | null>(() => loadCallBarPos());
   const [isDraggingBar, setIsDraggingBar] = useState(false);
 
@@ -280,6 +281,13 @@ export function ContentApp() {
     ? formatCallDuration(nowTick - callState.recordingStartedAt)
     : '00:00';
 
+  const isBarDismissed =
+    !callState.recording &&
+    !barPinned &&
+    callState.active &&
+    barDismissedForCallAt !== null &&
+    barDismissedForCallAt === (callState.startedAt ?? -1);
+
   return (
     <>
       <div className="wap-toast-stack">
@@ -294,7 +302,7 @@ export function ContentApp() {
         ))}
       </div>
 
-      {callRecordingEnabled && (callState.active || callState.recording || barPinned) && (
+      {callRecordingEnabled && ((callState.active && !isBarDismissed) || callState.recording || barPinned) && (
         <div
           ref={callBarRef}
           className={`wap-call-bar ${isDraggingBar ? 'wap-call-bar-dragging' : ''}`}
@@ -341,12 +349,18 @@ export function ContentApp() {
               {encodingProgress?.active ? 'Processando...' : '● Gravar'}
             </button>
           )}
-          {!callState.active && !callState.recording && barPinned && (
+          {!callState.recording && (
             <button
               type="button"
               className="wap-call-bar-dismiss"
               title="Ocultar barra flutuante"
-              onClick={() => setBarPinned(false)}
+              onClick={() => {
+                if (barPinned) {
+                  setBarPinned(false);
+                } else {
+                  setBarDismissedForCallAt(callState.startedAt ?? -1);
+                }
+              }}
             >
               ×
             </button>
@@ -424,7 +438,10 @@ export function ContentApp() {
           onChangeWantVideo={setWantVideo}
           elapsed={elapsed}
           barPinned={barPinned}
-          onTogglePinBar={() => setBarPinned((prev) => !prev)}
+          onTogglePinBar={() => {
+            setBarDismissedForCallAt(null);
+            setBarPinned((prev) => !prev);
+          }}
           onStartRec={handleStartRec}
           onStopRec={handleStopRec}
           onClose={() => setModal(null)}

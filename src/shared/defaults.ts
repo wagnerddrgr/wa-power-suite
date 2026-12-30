@@ -70,7 +70,8 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
     enabled: true,
     autoRecord: false,
     recordVideo: true,
-    autoDownloadOnEnd: true
+    autoDownloadOnEnd: true,
+    videoQuality: 'auto'
   }
 };
 

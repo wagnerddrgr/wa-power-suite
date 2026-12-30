@@ -1,6 +1,6 @@
 # WA Power Suite — Extensão Chrome e Firefox para WhatsApp Web
 
-**Versão:** `1.0.14`
+**Versão:** `1.0.15`
 
 Extensão para **Google Chrome** (e navegadores Chromium como Edge e Brave) e **Mozilla Firefox 128+** (Manifest V3) que adiciona recursos avançados de **privacidade**, **gravação silenciosa de chamadas**, **customizações**, **botões adicionais**, **inteligência artificial**, **exportação de dados** e **atualização fora da loja** diretamente no WhatsApp Web.
 
@@ -46,10 +46,10 @@ A interface acompanha automaticamente o **tema claro ou escuro** do WhatsApp Web
 
 ### Gravação Silenciosa de Chamadas (Voz e Vídeo)
 - **100% local e silenciosa**: nenhum aviso, som ou sinalização é enviado para a outra parte.
-- **Gravação automática ou sob demanda**: **barra flutuante móvel** (arraste para qualquer lugar da tela — a posição fica salva automaticamente), exibindo tempo e tamanho gravado em tempo real, além do botão manual **"● Gravar chamada agora"** e **"📌 Barra flutuante"** dentro do modal de Gravações.
+- **Gravação automática ou sob demanda**: **barra flutuante móvel** (arraste para qualquer lugar da tela — a posição fica salva automaticamente), exibindo tempo e tamanho gravado em tempo real, com botão **×** para ocultar manualmente e fechamento automático confiável ao encerrar a chamada (inclusive no **Firefox**), além dos botões **"● Gravar chamada agora"** e **"📌 Barra flutuante"** dentro do modal de Gravações.
 - **Suporte a voz e vídeo**: compõe automaticamente a **câmera remota em tela cheia** com a **câmera local em miniatura (PiP) no canto inferior direito** (mesmo quando a câmera remota aparece via `<video>` ou `<canvas>` ou entra no meio da chamada) e captura **áudio local (microfone) + áudio remoto em qualquer dispositivo de saída** (fones de ouvido, Bluetooth, USB, caixas de som) via interceptação passiva de WebRTC e Web Audio API.
 - **Salvamento local 100% compatível com WhatsApp (`.mp3` para voz / `.mp4` para vídeo)**: chamadas somente de áudio são salvas em **MP3 (`audio/mpeg`)** com cabeçalho LAME Info/Xing exato (reconhecidas diretamente como mídia de áudio pelo WhatsApp); chamadas de vídeo são salvas em **MP4 ISO padrão não-fragmentado com FastStart** (`moov` no início, vídeo **H.264 `avc1`** em **bitrate variável VBR** otimizado para arquivos leves + áudio **AAC-LC `mp4a.40.2`**) usando WebCodecs + `mp4-muxer` e codificação AAC-LC híbrida (nativa no Windows/macOS e em WebAssembly no Linux/Firefox), garantindo envio e reprodução direta como mídia no WhatsApp.
-- **Modo leve durante a chamada (otimizado para PCs mais modestos, ex.: Core i3)**: durante a ligação o áudio é apenas capturado em memória sem codificação ao vivo e o vídeo é composto sob demanda em `960×540` a `15 FPS` sem efeitos gráficos pesados, evitando travamentos ou picotes na chamada. A codificação final (MP3 ou AAC-LC) acontece após encerrar a gravação.
+- **Modo leve adaptativo durante a chamada (otimizado para PCs mais modestos, ex.: Core i3)**: durante a ligação o áudio é apenas capturado em memória sem codificação ao vivo; o vídeo é composto sob demanda sem efeitos gráficos pesados, evitando decodificadores `<video>` duplicados, com **perfil econômico automático** (`640×360` a `10 FPS` em CPUs com até 4 threads) ou **padrão** (`960×540` a `15 FPS`), selecionável nas configurações entre **Automático**, **Econômico** e **Padrão**. A codificação final (MP3 ou AAC-LC) acontece após encerrar a gravação.
 - **Indicador de progresso em tempo real**: durante a codificação pós-chamada, uma barra de progresso flutuante (e também dentro do modal de Gravações) exibe a etapa atual e a porcentagem (`0%` a `100%`) até o arquivo ficar pronto e ser baixado.
 - **Biblioteca de Gravações**: modal dedicado com player integrado de áudio/vídeo, duração e opção de baixar ou excluir cada gravação do cofre local.
 

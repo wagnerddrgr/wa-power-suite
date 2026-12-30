@@ -270,12 +270,34 @@ export function CustomizationTab({ settings, onUpdate, onOpenCallRecordings }: P
           />
           <ToggleRow
             label="Baixar arquivo automaticamente ao encerrar"
-            description="Salva o arquivo .webm em Downloads e também no cofre local"
+            description="Salva o arquivo .mp3 (voz) ou .mp4 (vídeo) em Downloads e também no cofre local"
             checked={settings.callRecording.autoDownloadOnEnd}
             onChange={(v) =>
               onUpdate((s) => ({ ...s, callRecording: { ...s.callRecording, autoDownloadOnEnd: v } }))
             }
           />
+          <div className="py-2">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Desempenho / qualidade do vídeo
+            </label>
+            <select
+              className="w-full text-xs border border-slate-300 rounded-lg px-2 py-1.5 bg-white text-slate-800"
+              value={settings.callRecording.videoQuality ?? 'auto'}
+              onChange={(e) =>
+                onUpdate((s) => ({
+                  ...s,
+                  callRecording: {
+                    ...s.callRecording,
+                    videoQuality: e.target.value as 'auto' | 'eco' | 'standard'
+                  }
+                }))
+              }
+            >
+              <option value="auto">Automático (Econômico em PCs ≤4 threads como Core i3)</option>
+              <option value="eco">Econômico — 360p 10 FPS (menor uso de CPU)</option>
+              <option value="standard">Padrão — 540p 15 FPS (maior nitidez)</option>
+            </select>
+          </div>
         </div>
       </div>
 

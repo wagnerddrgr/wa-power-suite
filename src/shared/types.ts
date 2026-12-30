@@ -74,11 +74,14 @@ export interface UpdateConfig {
   checkIntervalHours: number;
 }
 
+export type CallVideoQuality = 'auto' | 'eco' | 'standard';
+
 export interface CallRecordingSettings {
   enabled: boolean;
   autoRecord: boolean;
   recordVideo: boolean;
   autoDownloadOnEnd: boolean;
+  videoQuality?: CallVideoQuality;
 }
 
 export interface CallRecordingRecord {

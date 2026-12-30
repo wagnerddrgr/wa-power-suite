@@ -91,6 +91,8 @@ let searchListenersBound = false;
 let lastContextMsgEl: HTMLElement | null = null;
 let lastContextMsgText = '';
 let lastContextMsgAt = 0;
+let lastHoveredBubble: HTMLElement | null = null;
+let ctxMenuTimer: number | null = null;
 let contextListenersBound = false;
 
 function base64ToBlob(base64: string, mimeType: string): Blob {
@@ -994,15 +996,20 @@ function extractBubbleText(bubble: HTMLElement): string {
 }
 
 function captureContextTarget(target: EventTarget | null, scheduleCheck = true): void {
-  // Don't overwrite the active context target when hovering while the menu is already open
-  if (!scheduleCheck && findOpenMessageMenu()) return;
-
   const node = target as HTMLElement | null;
   if (!node || !node.closest('#main')) return;
+
+  // Never walk the whole DOM with TreeWalker on every mousemove/mouseover
+  if (!scheduleCheck && document.getElementById('wap-ctx-translate-item')) return;
+
   const bubble = node.closest(
     '[data-id], [role="row"], .message-in, .message-out, [data-testid="msg-container"]'
   ) as HTMLElement | null;
   if (!bubble) return;
+
+  if (!scheduleCheck && bubble === lastHoveredBubble) return;
+  if (!scheduleCheck) lastHoveredBubble = bubble;
+
   const text = extractBubbleText(bubble);
   if (text.length < 2) {
     if (scheduleCheck) {
@@ -1502,9 +1509,9 @@ function injectStatusDownloadButton(): void {
     return;
   }
 
-  // Detect active Status viewer overlay
+  // Detect active Status viewer overlay (avoid costly :has(video) queries during video calls)
   const statusViewer = document.querySelector(
-    '[data-testid="status-v3-player"], [data-testid="media-viewer"], div[role="dialog"]:has(video), div[role="dialog"]:has([data-icon="x-viewer"])'
+    '[data-testid="status-v3-player"], [data-testid="media-viewer"]'
   );
   const inStatus = Boolean(
     statusViewer ||
@@ -1581,15 +1588,25 @@ export function startDomEnhancements(settings: ExtensionSettings): void {
   runInjections();
 
   if (domObserver) domObserver.disconnect();
-  domObserver = new MutationObserver(() => {
-    if (currentSettings?.buttons.translateMessageButton) {
-      injectMessageContextMenuTranslate();
+  domObserver = new MutationObserver((mutations) => {
+    if (
+      currentSettings?.buttons.translateMessageButton &&
+      lastContextMsgAt > 0 &&
+      Date.now() - lastContextMsgAt < 5000 &&
+      mutations.some((m) => m.addedNodes.length > 0)
+    ) {
+      if (ctxMenuTimer === null) {
+        ctxMenuTimer = window.setTimeout(() => {
+          ctxMenuTimer = null;
+          injectMessageContextMenuTranslate();
+        }, 35);
+      }
     }
     if (injectTimer !== null) return;
     injectTimer = window.setTimeout(() => {
       injectTimer = null;
       runInjections();
-    }, 250);
+    }, 500);
   });
   domObserver.observe(document.body, { childList: true, subtree: true });
 }

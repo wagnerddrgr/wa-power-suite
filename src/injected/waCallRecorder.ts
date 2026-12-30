@@ -6,6 +6,12 @@ import {
   float32ToInt16,
   parseAdtsFrames
 } from '@shared/aacAdts';
+import {
+  computeCallActiveState,
+  isPeerConnectionEnded,
+  resolveVideoEncodingProfile,
+  type VideoEncodingProfile
+} from '@shared/callRecorderUtils';
 import { ensureMp4FastStart, pickCallRecordingExtension } from '@shared/mp4FastStart';
 import type {
   CallEncodingProgressPayload,
@@ -18,12 +24,7 @@ type EmitFn = (event: string, payload: unknown) => void;
 
 const MAX_VAULT_BYTES = 40 * 1024 * 1024; // 40 MB max stored in IndexedDB; download still happens for larger files
 const END_CALL_DEBOUNCE_MS = 1800;
-const VIDEO_WIDTH = 960;
-const VIDEO_HEIGHT = 540;
-const VIDEO_FPS = 15;
-const VIDEO_FRAME_DURATION_US = Math.round(1_000_000 / VIDEO_FPS);
 const AUDIO_BITRATE = 96_000;
-const VIDEO_BITRATE = 700_000;
 const PCM_SLICE_SECONDS = 2;
 const STATE_EMIT_MIN_INTERVAL_MS = 900;
 
@@ -32,15 +33,18 @@ let installed = false;
 let pollTimer: number | null = null;
 let endCallTimer: number | null = null;
 let lastStateEmitAt = 0;
+let lastEmittedStateSig = '';
 
 let config: CallRecordingSettings = {
   enabled: true,
   autoRecord: false,
   recordVideo: true,
-  autoDownloadOnEnd: true
+  autoDownloadOnEnd: true,
+  videoQuality: 'auto'
 };
 
 const activePcs = new Set<RTCPeerConnection>();
+const pcTracksMap = new WeakMap<RTCPeerConnection, Set<MediaStreamTrack>>();
 const localAudioTracks = new Set<MediaStreamTrack>();
 const remoteAudioTracks = new Set<MediaStreamTrack>();
 const webAudioTapTracks = new Set<MediaStreamTrack>();
@@ -54,6 +58,7 @@ const waRoutedTrackIds = new Set<string>();
 let callActive = false;
 let callStartedAt: number | undefined;
 let autoRecordAttemptedForCall = false;
+let hadPcInCurrentCall = false;
 
 interface ActiveAudioMix {
   audioCtx: AudioContext;
@@ -77,6 +82,9 @@ interface WebCodecsSession {
   stopping: boolean;
   willRecordVideo: boolean;
   hasVideo: boolean;
+  videoWidth: number;
+  videoHeight: number;
+  videoFps: number;
   sampleRate: number;
   startPerfMs: number;
   videoEncoder: VideoEncoder | null;
@@ -307,9 +315,13 @@ export function getCallState(): CallStatePayload {
   };
 }
 
-function emitState(): void {
+function emitState(force = false): void {
+  const payload = getCallState();
+  const sig = `${payload.active}|${payload.recording}|${payload.hasVideo}|${Boolean(payload.hasRemoteAudio)}|${payload.startedAt ?? 0}|${payload.recordingStartedAt ?? 0}|${payload.recordedBytes ?? 0}|${payload.contactName ?? ''}`;
+  if (!force && sig === lastEmittedStateSig) return;
+  lastEmittedStateSig = sig;
   lastStateEmitAt = performance.now();
-  emitRef?.('call:state', getCallState());
+  emitRef?.('call:state', payload);
 }
 
 function emitStateThrottled(): void {
@@ -508,13 +520,59 @@ function registerTrack(
   }
 }
 
-function scanPeerConnectionTracks(pc: RTCPeerConnection): void {
+function trackPcOwnership(pc: RTCPeerConnection, track: MediaStreamTrack | null | undefined): void {
+  if (!track) return;
+  let set = pcTracksMap.get(pc);
+  if (!set) {
+    set = new Set<MediaStreamTrack>();
+    pcTracksMap.set(pc, set);
+  }
+  set.add(track);
+}
+
+function purgePeerConnection(pc: RTCPeerConnection): void {
+  activePcs.delete(pc);
+  const owned = new Set<MediaStreamTrack>();
+  const mapped = pcTracksMap.get(pc);
+  if (mapped) {
+    for (const t of mapped) owned.add(t);
+    pcTracksMap.delete(pc);
+  }
   try {
     for (const r of pc.getReceivers?.() || []) {
-      if (r.track) registerTrack(r.track, true, true);
+      if (r.track) owned.add(r.track);
     }
     for (const s of pc.getSenders?.() || []) {
-      if (s.track) registerTrack(s.track, false, false);
+      if (s.track) owned.add(s.track);
+    }
+  } catch {
+    // Ignore closed/invalid peer connection
+  }
+  for (const t of owned) {
+    remoteAudioTracks.delete(t);
+    remoteVideoTracks.delete(t);
+    localAudioTracks.delete(t);
+    localVideoTracks.delete(t);
+  }
+}
+
+function scanPeerConnectionTracks(pc: RTCPeerConnection): void {
+  if (isPeerConnectionEnded(pc)) {
+    purgePeerConnection(pc);
+    return;
+  }
+  try {
+    for (const r of pc.getReceivers?.() || []) {
+      if (r.track) {
+        trackPcOwnership(pc, r.track);
+        registerTrack(r.track, true, true);
+      }
+    }
+    for (const s of pc.getSenders?.() || []) {
+      if (s.track) {
+        trackPcOwnership(pc, s.track);
+        registerTrack(s.track, false, false);
+      }
     }
   } catch {
     // Ignore closed/invalid peer connection
@@ -526,6 +584,7 @@ function scanDomMediaTracks(): void {
   for (const node of els) {
     const el = node as HTMLMediaElement;
     if (el.dataset.wapInternal === '1') continue;
+    if (el.paused || el.ended) continue;
     if (el.srcObject instanceof MediaStream) {
       for (const t of el.srcObject.getTracks()) {
         const isAlreadyLocal = localAudioTracks.has(t) || localVideoTracks.has(t);
@@ -570,6 +629,13 @@ function finalizeCallEnded(): void {
   callActive = false;
   callStartedAt = undefined;
   autoRecordAttemptedForCall = false;
+  hadPcInCurrentCall = false;
+  if (activePcs.size === 0) {
+    remoteAudioTracks.clear();
+    remoteVideoTracks.clear();
+    localAudioTracks.clear();
+    localVideoTracks.clear();
+  }
   if (isRecordingActive()) {
     stopCallRecording('call_ended').catch(() => {});
   }
@@ -577,6 +643,12 @@ function finalizeCallEnded(): void {
 }
 
 function recomputeCallActivity(): void {
+  for (const pc of Array.from(activePcs)) {
+    if (isPeerConnectionEnded(pc)) {
+      purgePeerConnection(pc);
+    }
+  }
+
   const anyConnectedPc = Array.from(activePcs).some((pc) => {
     const cs = (pc as any).connectionState;
     const ice = pc.iceConnectionState;
@@ -588,13 +660,23 @@ function recomputeCallActivity(): void {
     );
   });
 
+  if (anyConnectedPc) {
+    hadPcInCurrentCall = true;
+  }
+
   const hasRemoteLive =
     activeUnmutedTracks(remoteAudioTracks).length > 0 ||
     activeUnmutedTracks(remoteVideoTracks).length > 0;
   const hasAnyTrack = hasAnyLiveUnmutedTrack();
-  const hasCallUi = (anyConnectedPc && hasAnyTrack) || hasRemoteLive ? false : detectCallUiInDom();
+  const hasCallUi = anyConnectedPc && hasAnyTrack ? false : detectCallUiInDom();
 
-  const nowActive = (anyConnectedPc && hasAnyTrack) || hasRemoteLive || hasCallUi;
+  const nowActive = computeCallActiveState({
+    anyConnectedPc,
+    hasAnyTrack,
+    hasRemoteLive,
+    hasCallUi,
+    hadPcInCall: hadPcInCurrentCall
+  });
 
   if (nowActive) {
     if (endCallTimer !== null) {
@@ -649,28 +731,39 @@ function drawContained(
   src: HTMLVideoElement | HTMLCanvasElement,
   canvasW: number,
   canvasH: number
-): void {
+): boolean {
   const { w, h } = getSourceDimensions(src);
-  if (w <= 0 || h <= 0) return;
+  if (w <= 0 || h <= 0) return false;
   const scale = Math.min(canvasW / w, canvasH / h);
-  const drawW = w * scale;
-  const drawH = h * scale;
-  ctx.drawImage(src, (canvasW - drawW) / 2, (canvasH - drawH) / 2, drawW, drawH);
+  const drawW = Math.round(w * scale);
+  const drawH = Math.round(h * scale);
+  const coversAll = drawW >= canvasW - 1 && drawH >= canvasH - 1;
+  if (!coversAll) {
+    ctx.fillStyle = '#0b141a';
+    ctx.fillRect(0, 0, canvasW, canvasH);
+  }
+  ctx.drawImage(src, Math.round((canvasW - drawW) / 2), Math.round((canvasH - drawH) / 2), drawW, drawH);
+  return true;
 }
 
-function createDynamicVideoCompositeCanvas(): {
+function createDynamicVideoCompositeCanvas(
+  width: number,
+  height: number
+): {
   canvas: HTMLCanvasElement;
   renderFrame: () => void;
   cleanup: () => void;
 } {
   const canvas = document.createElement('canvas');
-  canvas.width = VIDEO_WIDTH;
-  canvas.height = VIDEO_HEIGHT;
+  canvas.width = width;
+  canvas.height = height;
   canvas.dataset.wapInternal = '1';
   const ctx =
     canvas.getContext('2d', { alpha: false, desynchronized: true }) || canvas.getContext('2d');
 
   if (ctx) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'low';
     ctx.fillStyle = '#0b141a';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
@@ -700,6 +793,7 @@ function createDynamicVideoCompositeCanvas(): {
       el.srcObject = new MediaStream([track]);
       el.play().catch(() => {});
     } else {
+      el.pause();
       el.srcObject = null;
     }
     return nextId;
@@ -713,25 +807,49 @@ function createDynamicVideoCompositeCanvas(): {
     if (stopped || !ctx) return;
     const now = performance.now();
 
-    if (now - lastScanAt >= 600) {
+    if (now - lastScanAt >= 800) {
       lastScanAt = now;
       cachedDomSources = findLiveCallVisualSources(true);
-      const latestRemote = liveTracks(remoteVideoTracks)[0];
-      const latestLocal = activeUnmutedTracks(localVideoTracks)[0];
-      boundRemoteTrackId = syncFallbackTrack(remoteFallbackEl, latestRemote, boundRemoteTrackId);
-      boundLocalTrackId = syncFallbackTrack(localFallbackEl, latestLocal, boundLocalTrackId);
+
+      // Avoid running duplicate hardware/software video decoders when DOM <video> already exists
+      if (cachedDomSources.remote) {
+        if (boundRemoteTrackId) {
+          remoteFallbackEl.pause();
+          remoteFallbackEl.srcObject = null;
+          boundRemoteTrackId = '';
+        }
+      } else {
+        const latestRemote = liveTracks(remoteVideoTracks)[0];
+        boundRemoteTrackId = syncFallbackTrack(remoteFallbackEl, latestRemote, boundRemoteTrackId);
+      }
+
+      if (cachedDomSources.local) {
+        if (boundLocalTrackId) {
+          localFallbackEl.pause();
+          localFallbackEl.srcObject = null;
+          boundLocalTrackId = '';
+        }
+      } else {
+        const latestLocal = activeUnmutedTracks(localVideoTracks)[0];
+        boundLocalTrackId = syncFallbackTrack(localFallbackEl, latestLocal, boundLocalTrackId);
+      }
     }
 
     const remoteFallbackReady =
-      remoteFallbackEl.readyState >= 2 && remoteFallbackEl.videoWidth > 0 ? remoteFallbackEl : null;
+      !cachedDomSources.remote &&
+      remoteFallbackEl.readyState >= 2 &&
+      remoteFallbackEl.videoWidth > 0
+        ? remoteFallbackEl
+        : null;
     const localFallbackReady =
-      localFallbackEl.readyState >= 2 && localFallbackEl.videoWidth > 0 ? localFallbackEl : null;
+      !cachedDomSources.local &&
+      localFallbackEl.readyState >= 2 &&
+      localFallbackEl.videoWidth > 0
+        ? localFallbackEl
+        : null;
 
     const remoteSrc = cachedDomSources.remote ?? remoteFallbackReady;
     const localSrc = cachedDomSources.local ?? localFallbackReady;
-
-    ctx.fillStyle = '#0b141a';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     if (remoteSrc) {
       drawContained(ctx, remoteSrc, canvas.width, canvas.height);
@@ -739,36 +857,30 @@ function createDynamicVideoCompositeCanvas(): {
       if (localSrc && localSrc !== remoteSrc) {
         const { w: lw, h: lh } = getSourceDimensions(localSrc);
         if (lw > 0 && lh > 0) {
-          const maxPipW = 210;
-          const maxPipH = 150;
+          const maxPipW = Math.round(canvas.width * 0.22);
+          const maxPipH = Math.round(canvas.height * 0.28);
           const scale = Math.min(maxPipW / lw, maxPipH / lh);
           const pipW = Math.round(lw * scale);
           const pipH = Math.round(lh * scale);
-          const margin = 16;
+          const margin = Math.max(8, Math.round(canvas.width * 0.016));
           const x = canvas.width - pipW - margin;
           const y = canvas.height - pipH - margin;
 
-          ctx.save();
-          drawRoundedRectPath(ctx, x, y, pipW, pipH, 10);
-          ctx.fillStyle = '#111b21';
-          ctx.fill();
-          ctx.clip();
+          // Rectangular PiP without ctx.clip()/arcTo for minimal CPU overhead on Core i3
           ctx.drawImage(localSrc, x, y, pipW, pipH);
-          ctx.restore();
-
-          ctx.save();
-          drawRoundedRectPath(ctx, x, y, pipW, pipH, 10);
-          ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)';
-          ctx.lineWidth = 3;
-          ctx.stroke();
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-          ctx.restore();
+          ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x - 1, y - 1, pipW + 2, pipH + 2);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x, y, pipW, pipH);
         }
       }
     } else if (localSrc) {
       drawContained(ctx, localSrc, canvas.width, canvas.height);
+    } else {
+      ctx.fillStyle = '#0b141a';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
   };
 
@@ -776,7 +888,9 @@ function createDynamicVideoCompositeCanvas(): {
 
   const cleanup = () => {
     stopped = true;
+    remoteFallbackEl.pause();
     remoteFallbackEl.srcObject = null;
+    localFallbackEl.pause();
     localFallbackEl.srcObject = null;
   };
 
@@ -784,19 +898,18 @@ function createDynamicVideoCompositeCanvas(): {
 }
 
 async function findSupportedH264VideoConfig(
-  width: number,
-  height: number,
-  fps: number
+  profile: VideoEncodingProfile
 ): Promise<VideoEncoderConfig | null> {
   if (typeof VideoEncoder !== 'function' || typeof VideoFrame !== 'function') {
     return null;
   }
+  const { width, height, fps, bitrate } = profile;
   const candidates: VideoEncoderConfig[] = [
     {
       codec: 'avc1.42001f', // Baseline L3.1 + hardware/realtime (lightest on Core i3)
       width,
       height,
-      bitrate: VIDEO_BITRATE,
+      bitrate,
       bitrateMode: 'variable',
       latencyMode: 'realtime',
       hardwareAcceleration: 'prefer-hardware',
@@ -807,7 +920,7 @@ async function findSupportedH264VideoConfig(
       codec: 'avc1.42E01F',
       width,
       height,
-      bitrate: VIDEO_BITRATE,
+      bitrate,
       bitrateMode: 'variable',
       latencyMode: 'realtime',
       hardwareAcceleration: 'prefer-hardware',
@@ -818,7 +931,7 @@ async function findSupportedH264VideoConfig(
       codec: 'avc1.42001f',
       width,
       height,
-      bitrate: VIDEO_BITRATE,
+      bitrate,
       bitrateMode: 'variable',
       framerate: fps,
       avc: { format: 'avc' }
@@ -827,7 +940,7 @@ async function findSupportedH264VideoConfig(
       codec: 'avc1.42E01F',
       width,
       height,
-      bitrate: VIDEO_BITRATE,
+      bitrate,
       bitrateMode: 'variable',
       framerate: fps,
       avc: { format: 'avc' }
@@ -836,7 +949,7 @@ async function findSupportedH264VideoConfig(
       codec: 'avc1.4d002a', // Main L4.2
       width,
       height,
-      bitrate: VIDEO_BITRATE,
+      bitrate,
       bitrateMode: 'variable',
       framerate: fps,
       avc: { format: 'avc' }
@@ -845,7 +958,7 @@ async function findSupportedH264VideoConfig(
       codec: 'avc1.42001f',
       width,
       height,
-      bitrate: VIDEO_BITRATE,
+      bitrate,
       bitrateMode: 'variable',
       framerate: fps,
       hardwareAcceleration: 'prefer-software',
@@ -855,7 +968,7 @@ async function findSupportedH264VideoConfig(
       codec: 'avc1.42001f',
       width,
       height,
-      bitrate: VIDEO_BITRATE,
+      bitrate,
       framerate: fps,
       avc: { format: 'avc' }
     }
@@ -1229,6 +1342,7 @@ function disposeAudioMix(mix: ActiveAudioMix | null): void {
     // Ignore
   }
   for (const sink of mix.sinks) {
+    sink.pause();
     sink.srcObject = null;
   }
   mix.audioCtx.close().catch(() => {});
@@ -1311,6 +1425,7 @@ async function finishAndEmitBlob(
 
 async function startWebCodecsMp4Session(
   willRecordVideo: boolean,
+  profile: VideoEncodingProfile,
   h264Config: VideoEncoderConfig | null,
   audioSources: Array<{ track: MediaStreamTrack; isRemote: boolean }>
 ): Promise<boolean> {
@@ -1321,12 +1436,16 @@ async function startWebCodecsMp4Session(
   }
 
   const sampleRate = mix?.audioCtx.sampleRate || 48_000;
+  const frameDurationUs = Math.round(1_000_000 / profile.fps);
 
   const session: WebCodecsSession = {
     active: true,
     stopping: false,
     willRecordVideo,
     hasVideo,
+    videoWidth: profile.width,
+    videoHeight: profile.height,
+    videoFps: profile.fps,
     sampleRate,
     startPerfMs: performance.now(),
     videoEncoder: null,
@@ -1387,9 +1506,9 @@ async function startWebCodecsMp4Session(
       }
 
       if (!session.audioReaderCancel) {
-        // ScriptProcessorNode fallback (works in Firefox and older Chromium)
+        // ScriptProcessorNode fallback (works in Firefox and older Chromium) — 8192 halves main-thread wakeups
         try {
-          const proc = mix.audioCtx.createScriptProcessor(4096, 1, 1);
+          const proc = mix.audioCtx.createScriptProcessor(8192, 1, 1);
           const muteGain = mix.audioCtx.createGain();
           muteGain.gain.value = 0;
           const mixSource = mix.audioCtx.createMediaStreamSource(mix.dest.stream);
@@ -1417,9 +1536,9 @@ async function startWebCodecsMp4Session(
     }
   }
 
-  // 2) Lightweight on-demand H.264 video capture (960x540 @ 15fps, no rAF loop, no shadowBlur)
+  // 2) Adaptive lightweight on-demand H.264 video capture (no rAF loop, no shadowBlur, no ctx.clip)
   if (session.hasVideo && h264Config) {
-    const comp = createDynamicVideoCompositeCanvas();
+    const comp = createDynamicVideoCompositeCanvas(profile.width, profile.height);
     session.canvasCleanup = comp.cleanup;
 
     const videoEncoder = new VideoEncoder({
@@ -1430,7 +1549,7 @@ async function startWebCodecsMp4Session(
           data: buf,
           type: chunk.type,
           timestamp: chunk.timestamp,
-          duration: chunk.duration ?? VIDEO_FRAME_DURATION_US,
+          duration: chunk.duration ?? frameDurationUs,
           meta
         });
         session.videoBytes += buf.byteLength;
@@ -1446,16 +1565,22 @@ async function startWebCodecsMp4Session(
     videoEncoder.configure(h264Config);
     session.videoEncoder = videoEncoder;
 
-    const intervalMs = Math.max(33, Math.round(1000 / VIDEO_FPS));
+    const intervalMs = Math.max(33, Math.round(1000 / profile.fps));
+    let skipNextTicks = 0;
     session.videoTimer = window.setInterval(() => {
       if (!session.active || session.stopping || !session.videoEncoder) return;
       if (session.videoEncoder.state !== 'configured') return;
+      if (skipNextTicks > 0) {
+        skipNextTicks -= 1;
+        return;
+      }
       // Strict backpressure so recording never starves WhatsApp's live WebRTC call on Core i3
-      if (session.videoEncoder.encodeQueueSize > 2) return;
+      if (session.videoEncoder.encodeQueueSize >= profile.maxEncodeQueue) return;
 
+      const t0 = performance.now();
       comp.renderFrame();
 
-      const rawTsUs = Math.round((performance.now() - session.startPerfMs) * 1000);
+      const rawTsUs = Math.round((t0 - session.startPerfMs) * 1000);
       const tsUs = Math.max(session.lastVideoTsUs + 1000, rawTsUs);
       session.lastVideoTsUs = tsUs;
 
@@ -1463,15 +1588,18 @@ async function startWebCodecsMp4Session(
       try {
         vf = new VideoFrame(comp.canvas, {
           timestamp: tsUs,
-          duration: VIDEO_FRAME_DURATION_US
+          duration: frameDurationUs
         });
-        const keyFrame = session.frameIdx % (VIDEO_FPS * 4) === 0;
+        const keyFrame = session.frameIdx % (profile.fps * profile.keyframeIntervalSec) === 0;
         session.videoEncoder.encode(vf, { keyFrame });
         session.frameIdx += 1;
       } catch {
         // Ignore single frame errors
       } finally {
         vf?.close();
+      }
+      if (performance.now() - t0 > 28) {
+        skipNextTicks = 1;
       }
     }, intervalMs);
   }
@@ -1626,7 +1754,7 @@ async function finalizeCapturedSession(
       target: new ArrayBufferTarget(),
       fastStart: 'in-memory',
       firstTimestampBehavior: 'offset',
-      ...(hasVideo ? { video: { codec: 'avc', width: VIDEO_WIDTH, height: VIDEO_HEIGHT } } : {}),
+      ...(hasVideo ? { video: { codec: 'avc', width: session.videoWidth, height: session.videoHeight } } : {}),
       ...(hasAudio ? { audio: { codec: 'aac', sampleRate: session.sampleRate, numberOfChannels: 1 } } : {})
     });
 
@@ -1740,13 +1868,15 @@ export async function startCallRecording(options?: { recordVideo?: boolean }): P
 
   // Primary engine:
   // - Audio-only -> lightweight PCM capture + post-call MP3 (Chrome & Firefox)
-  // - Video -> lightweight 960x540@15fps H.264 + post-call AAC-LC FastStart MP4
-  const h264Config = willRecordVideo
-    ? await findSupportedH264VideoConfig(VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_FPS)
-    : null;
+  // - Video -> adaptive eco (360p@10fps on <=4 threads) or standard (540p@15fps) H.264 + post-call AAC-LC FastStart MP4
+  const profile = resolveVideoEncodingProfile(
+    config.videoQuality ?? 'auto',
+    typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4
+  );
+  const h264Config = willRecordVideo ? await findSupportedH264VideoConfig(profile) : null;
 
   if (!willRecordVideo || h264Config) {
-    const started = await startWebCodecsMp4Session(willRecordVideo, h264Config, audioSources);
+    const started = await startWebCodecsMp4Session(willRecordVideo, profile, h264Config, audioSources);
     if (started) {
       return getCallState();
     }
@@ -1763,13 +1893,13 @@ export async function startCallRecording(options?: { recordVideo?: boolean }): P
   }
 
   if (willRecordVideo) {
-    const comp = createDynamicVideoCompositeCanvas();
+    const comp = createDynamicVideoCompositeCanvas(profile.width, profile.height);
     comp.renderFrame();
     const renderTimer = window.setInterval(
       () => comp.renderFrame(),
-      Math.max(33, Math.round(1000 / VIDEO_FPS))
+      Math.max(50, Math.round(1000 / profile.fps))
     );
-    const stream = comp.canvas.captureStream(VIDEO_FPS);
+    const stream = comp.canvas.captureStream(profile.fps);
     finalStream.addTrack(stream.getVideoTracks()[0]);
     cleanupResources.push(() => {
       window.clearInterval(renderTimer);
@@ -1788,7 +1918,7 @@ export async function startCallRecording(options?: { recordVideo?: boolean }): P
   try {
     recorder = new MediaRecorder(finalStream, {
       mimeType: recordingMime,
-      ...(willRecordVideo ? { videoBitsPerSecond: VIDEO_BITRATE } : {}),
+      ...(willRecordVideo ? { videoBitsPerSecond: profile.bitrate } : {}),
       audioBitsPerSecond: AUDIO_BITRATE
     });
   } catch {
@@ -1817,7 +1947,7 @@ export async function startCallRecording(options?: { recordVideo?: boolean }): P
     });
   };
 
-  recorder.start(1000);
+  recorder.start(4000);
   emitState();
   return getCallState();
 }
@@ -1924,8 +2054,18 @@ export async function stopCallRecording(reason: 'manual' | 'call_ended' = 'manua
   cleanupResources = [];
   emitState();
 
-  const blob = new Blob(chunks, { type: baseMime });
-  await finishAndEmitBlob(blob, startedAt, kind, contactName, baseMime, reason);
+  emitEncodingProgress({
+    active: true,
+    stage: 'Salvando gravação...',
+    percent: 70,
+    kind
+  });
+  try {
+    const blob = new Blob(chunks, { type: baseMime });
+    await finishAndEmitBlob(blob, startedAt, kind, contactName, baseMime, reason);
+  } finally {
+    emitEncodingProgress({ active: false, stage: '', percent: 0 });
+  }
 }
 
 export function updateCallRecorderConfig(next: Partial<CallRecordingSettings>): void {
@@ -1941,11 +2081,15 @@ function wrapPeerConnectionCtor(OrigPC: typeof RTCPeerConnection): typeof RTCPee
     activePcs.add(pc);
 
     pc.addEventListener('track', (ev) => {
-      if (ev.track) registerTrack(ev.track, true, true);
+      if (ev.track) {
+        trackPcOwnership(pc, ev.track);
+        registerTrack(ev.track, true, true);
+      }
     });
 
     const origAddTrack = pc.addTrack.bind(pc);
     pc.addTrack = function (track: MediaStreamTrack, ...streams: MediaStream[]) {
+      trackPcOwnership(pc, track);
       registerTrack(track, false);
       return origAddTrack(track, ...streams);
     };
@@ -1957,13 +2101,25 @@ function wrapPeerConnectionCtor(OrigPC: typeof RTCPeerConnection): typeof RTCPee
         init?: RTCRtpTransceiverInit
       ) {
         if (typeof trackOrKind !== 'string' && trackOrKind) {
+          trackPcOwnership(pc, trackOrKind);
           registerTrack(trackOrKind, false);
         }
         const transceiver = origAddTransceiver(trackOrKind as any, init);
         if (transceiver?.receiver?.track) {
+          trackPcOwnership(pc, transceiver.receiver.track);
           registerTrack(transceiver.receiver.track, true);
         }
         return transceiver;
+      };
+    }
+
+    if (typeof pc.close === 'function') {
+      const origClose = pc.close.bind(pc);
+      pc.close = function () {
+        const res = origClose();
+        purgePeerConnection(pc);
+        recomputeCallActivity();
+        return res;
       };
     }
 
@@ -1986,10 +2142,8 @@ function wrapPeerConnectionCtor(OrigPC: typeof RTCPeerConnection): typeof RTCPee
     }
 
     const onState = () => {
-      const cs = (pc as any).connectionState;
-      const ice = pc.iceConnectionState;
-      if (cs === 'closed' || cs === 'failed' || ice === 'closed' || ice === 'failed') {
-        activePcs.delete(pc);
+      if (isPeerConnectionEnded(pc)) {
+        purgePeerConnection(pc);
       } else {
         scanPeerConnectionTracks(pc);
       }
@@ -2134,8 +2288,22 @@ export function installCallRecorderHooks(emit: EmitFn): void {
               (this as any).captureStream || (this as any).mozCaptureStream;
             if (typeof capFn === 'function') {
               const cs: MediaStream = capFn.call(this);
+              const captured: MediaStreamTrack[] = [];
               for (const t of cs.getAudioTracks()) {
-                if (!localAudioTracks.has(t)) registerTrack(t, true, true);
+                if (!localAudioTracks.has(t)) {
+                  registerTrack(t, true, true);
+                  captured.push(t);
+                }
+              }
+              if (captured.length > 0) {
+                const cleanupCaptured = () => {
+                  for (const t of captured) {
+                    remoteAudioTracks.delete(t);
+                  }
+                  recomputeCallActivity();
+                };
+                this.addEventListener('ended', cleanupCaptured, { once: true });
+                this.addEventListener('pause', cleanupCaptured, { once: true });
               }
             }
           }
@@ -2149,9 +2317,9 @@ export function installCallRecorderHooks(emit: EmitFn): void {
 
   if (pollTimer === null) {
     pollTimer = window.setInterval(() => {
-      for (const pc of activePcs) scanPeerConnectionTracks(pc);
+      for (const pc of Array.from(activePcs)) scanPeerConnectionTracks(pc);
       scanDomMediaTracks();
       recomputeCallActivity();
-    }, 1000);
+    }, 1500);
   }
 }
