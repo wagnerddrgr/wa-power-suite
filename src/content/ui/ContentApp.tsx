@@ -6,7 +6,7 @@ import {
   onSettingsChanged,
   setOnboardingCompleted
 } from '@shared/storage';
-import type { ActiveChatInfo, CallStatePayload } from '@shared/types';
+import type { ActiveChatInfo, CallEncodingProgressPayload, CallStatePayload } from '@shared/types';
 import { onWaEvent, waBridge } from '../bridge';
 import { onOverlay } from '../eventBus';
 import { AiAssistantModal } from './modals/AiAssistantModal';
@@ -75,6 +75,7 @@ export function ContentApp() {
     recording: false,
     hasVideo: false
   });
+  const [encodingProgress, setEncodingProgress] = useState<CallEncodingProgressPayload | null>(null);
   const [wantVideo, setWantVideo] = useState(true);
   const [nowTick, setNowTick] = useState(Date.now());
   const [barPinned, setBarPinned] = useState(false);
@@ -135,11 +136,15 @@ export function ContentApp() {
     const offCall = onWaEvent<CallStatePayload>('call:state', (next) => {
       setCallState(next);
     });
+    const offEnc = onWaEvent<CallEncodingProgressPayload>('call:encoding_progress', (next) => {
+      setEncodingProgress(next?.active ? next : null);
+    });
     const offReady = onWaEvent('bridge:ready', () => {
       waBridge.getCallState().then(setCallState).catch(() => {});
     });
     return () => {
       offCall();
+      offEnc();
       offReady();
     };
   }, []);
@@ -328,8 +333,12 @@ export function ContentApp() {
               ■ Parar e Salvar
             </button>
           ) : (
-            <button className="wap-btn wap-btn-primary wap-btn-sm" onClick={handleStartRec}>
-              ● Gravar
+            <button
+              className="wap-btn wap-btn-primary wap-btn-sm"
+              onClick={handleStartRec}
+              disabled={Boolean(encodingProgress?.active)}
+            >
+              {encodingProgress?.active ? 'Processando...' : '● Gravar'}
             </button>
           )}
           {!callState.active && !callState.recording && barPinned && (
@@ -341,6 +350,27 @@ export function ContentApp() {
             >
               ×
             </button>
+          )}
+        </div>
+      )}
+
+      {encodingProgress?.active && (
+        <div className="wap-encode-bar" role="status" aria-live="polite">
+          <div className="wap-encode-header">
+            <span className="wap-encode-title">
+              <span className="wap-encode-spinner" aria-hidden="true" />
+              {encodingProgress.stage}
+            </span>
+            <span className="wap-encode-pct">{Math.round(encodingProgress.percent)}%</span>
+          </div>
+          <div className="wap-progress-track">
+            <div
+              className="wap-progress-fill"
+              style={{ width: `${Math.max(2, Math.min(100, encodingProgress.percent))}%` }}
+            />
+          </div>
+          {encodingProgress.detail && (
+            <div className="wap-encode-detail">{encodingProgress.detail}</div>
           )}
         </div>
       )}
@@ -389,6 +419,7 @@ export function ContentApp() {
       {modal === 'call_recordings' && (
         <CallRecordingsModal
           callState={callState}
+          encodingProgress={encodingProgress}
           wantVideo={wantVideo}
           onChangeWantVideo={setWantVideo}
           elapsed={elapsed}

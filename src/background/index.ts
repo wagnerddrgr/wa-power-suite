@@ -12,6 +12,12 @@ import {
   flushAacSession,
   initAacSession
 } from './aacEncoderService';
+import {
+  closeMp3Session,
+  encodeMp3Chunk,
+  flushMp3Session,
+  initMp3Session
+} from './mp3EncoderService';
 import { runAiAssistant, transcribeAudio, translateText } from './aiService';
 import { UPDATE_ALARM_NAME, checkForUpdates, scheduleUpdateAlarm } from './updateChecker';
 
@@ -199,6 +205,34 @@ addAsyncMessageListener(async (message, sender) => {
 
     case 'AAC_ENC_CLOSE': {
       closeAacSession(String(message.sessionId || ''));
+      return { ok: true };
+    }
+
+    case 'MP3_ENC_INIT': {
+      const res = await initMp3Session(
+        Number(message.sampleRate) || 48000,
+        Number(message.channels) || 1,
+        Number(message.bitrateKbps) || 96,
+        Number(message.totalFrames) || undefined
+      );
+      return { ok: true, ...res };
+    }
+
+    case 'MP3_ENC_CHUNK': {
+      const mp3Base64 = await encodeMp3Chunk(
+        String(message.sessionId || ''),
+        String(message.pcmBase64 || '')
+      );
+      return { ok: true, mp3Base64 };
+    }
+
+    case 'MP3_ENC_FLUSH': {
+      const res = await flushMp3Session(String(message.sessionId || ''));
+      return { ok: true, ...res };
+    }
+
+    case 'MP3_ENC_CLOSE': {
+      closeMp3Session(String(message.sessionId || ''));
       return { ok: true };
     }
 

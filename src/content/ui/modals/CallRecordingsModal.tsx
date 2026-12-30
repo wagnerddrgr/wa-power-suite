@@ -6,11 +6,16 @@ import {
   getCallRecordingBlob,
   listCallRecordings
 } from '@shared/vaultDb';
-import type { CallRecordingRecord, CallStatePayload } from '@shared/types';
+import type {
+  CallEncodingProgressPayload,
+  CallRecordingRecord,
+  CallStatePayload
+} from '@shared/types';
 import { onWaEvent } from '../../bridge';
 
 interface Props {
   callState: CallStatePayload;
+  encodingProgress: CallEncodingProgressPayload | null;
   wantVideo: boolean;
   onChangeWantVideo: (val: boolean) => void;
   elapsed: string;
@@ -30,6 +35,7 @@ function formatBytes(bytes: number): string {
 
 export function CallRecordingsModal({
   callState,
+  encodingProgress,
   wantVideo,
   onChangeWantVideo,
   elapsed,
@@ -111,8 +117,29 @@ export function CallRecordingsModal({
         </div>
         <div className="wap-body">
           <div className="wap-info-banner">
-            Gravação <strong>100% local e silenciosa</strong> — nenhum aviso ou sinalização é enviado para a parte remota. Arquivos grandes (&gt;40 MB) são baixados diretamente na sua pasta de Downloads.
+            Gravação <strong>100% local, leve e silenciosa</strong> — nenhum aviso ou sinalização é enviado para a parte remota. Chamadas de voz são salvas em <strong>.mp3</strong> e chamadas de vídeo em <strong>.mp4</strong> (compatíveis com o WhatsApp). Arquivos grandes (&gt;40 MB) são baixados diretamente na sua pasta de Downloads.
           </div>
+
+          {encodingProgress?.active && (
+            <div className="wap-card" style={{ gap: 8 }}>
+              <div className="wap-encode-header">
+                <span className="wap-encode-title">
+                  <span className="wap-encode-spinner" aria-hidden="true" />
+                  {encodingProgress.stage}
+                </span>
+                <span className="wap-encode-pct">{Math.round(encodingProgress.percent)}%</span>
+              </div>
+              <div className="wap-progress-track">
+                <div
+                  className="wap-progress-fill"
+                  style={{ width: `${Math.max(2, Math.min(100, encodingProgress.percent))}%` }}
+                />
+              </div>
+              {encodingProgress.detail && (
+                <div className="wap-encode-detail">{encodingProgress.detail}</div>
+              )}
+            </div>
+          )}
 
           <div className="wap-card" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <div>
@@ -154,8 +181,12 @@ export function CallRecordingsModal({
                   ■ Parar e salvar
                 </button>
               ) : (
-                <button className="wap-btn wap-btn-primary wap-btn-sm" onClick={onStartRec}>
-                  ● Gravar chamada agora
+                <button
+                  className="wap-btn wap-btn-primary wap-btn-sm"
+                  onClick={onStartRec}
+                  disabled={Boolean(encodingProgress?.active)}
+                >
+                  {encodingProgress?.active ? 'Processando...' : '● Gravar chamada agora'}
                 </button>
               )}
             </div>

@@ -7,24 +7,31 @@ import {
   parseAdtsFrames
 } from '@shared/aacAdts';
 import { ensureMp4FastStart, pickCallRecordingExtension } from '@shared/mp4FastStart';
-import type { CallRecordingSettings, CallStatePayload } from '@shared/types';
+import type {
+  CallEncodingProgressPayload,
+  CallRecordingSettings,
+  CallStatePayload
+} from '@shared/types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type EmitFn = (event: string, payload: unknown) => void;
 
 const MAX_VAULT_BYTES = 40 * 1024 * 1024; // 40 MB max stored in IndexedDB; download still happens for larger files
 const END_CALL_DEBOUNCE_MS = 1800;
-const VIDEO_WIDTH = 1280;
-const VIDEO_HEIGHT = 720;
-const VIDEO_FPS = 24;
+const VIDEO_WIDTH = 960;
+const VIDEO_HEIGHT = 540;
+const VIDEO_FPS = 15;
 const VIDEO_FRAME_DURATION_US = Math.round(1_000_000 / VIDEO_FPS);
 const AUDIO_BITRATE = 96_000;
-const VIDEO_BITRATE = 900_000;
+const VIDEO_BITRATE = 700_000;
+const PCM_SLICE_SECONDS = 2;
+const STATE_EMIT_MIN_INTERVAL_MS = 900;
 
 let emitRef: EmitFn | null = null;
 let installed = false;
 let pollTimer: number | null = null;
 let endCallTimer: number | null = null;
+let lastStateEmitAt = 0;
 
 let config: CallRecordingSettings = {
   enabled: true,
@@ -77,14 +84,9 @@ interface WebCodecsSession {
   lastVideoTsUs: number;
   frameIdx: number;
   videoChunks: EncodedChunkEntry[];
-  audioEncoder: AudioEncoder | null;
-  audioChunks: EncodedChunkEntry[];
-  audioMode: 'none' | 'native_aac' | 'wasm_aac';
-  wasmSessionId: string | null;
-  wasmPcmChunks: Int16Array[];
-  wasmPcmSamples: number;
-  wasmQueue: Promise<void>;
-  wasmRawFrames: Uint8Array[];
+  videoBytes: number;
+  pcmChunks: Int16Array[];
+  pcmSamples: number;
   audioReaderCancel: (() => void) | null;
   canvasCleanup: (() => void) | null;
   audioCleanup: (() => void) | null;
@@ -108,16 +110,16 @@ function isRecordingActive(): boolean {
   );
 }
 
-// Relay RPC for background FFmpeg WASM AAC-LC encoder (bypasses WhatsApp Web CSP)
-function callBgAac<T = Record<string, unknown>>(
+// Relay RPC for background WASM encoders (AAC-LC / MP3) to bypass WhatsApp Web CSP
+function callBgEncoder<T = Record<string, unknown>>(
   payload: Record<string, unknown>,
-  timeoutMs = 20_000
+  timeoutMs = 30_000
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const id = `aac-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const id = `enc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const timer = window.setTimeout(() => {
       window.removeEventListener('message', onMsg);
-      reject(new Error('Timeout no encoder AAC em segundo plano.'));
+      reject(new Error('Timeout no encoder de áudio em segundo plano.'));
     }, timeoutMs);
     const onMsg = (ev: MessageEvent) => {
       if (ev.source !== window) return;
@@ -128,12 +130,20 @@ function callBgAac<T = Record<string, unknown>>(
       if (d.ok) {
         resolve(d as T);
       } else {
-        reject(new Error(String(d.error || 'Erro no encoder AAC.')));
+        reject(new Error(String(d.error || 'Erro no encoder de áudio.')));
       }
     };
     window.addEventListener('message', onMsg);
     window.postMessage({ source: '__WAP_AAC_REQ__', id, payload }, '*');
   });
+}
+
+function emitEncodingProgress(payload: CallEncodingProgressPayload): void {
+  emitRef?.('call:encoding_progress', payload);
+}
+
+function yieldToUi(): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, 0));
 }
 
 function getCallContactName(): string {
@@ -202,7 +212,7 @@ function isLocalVideoElement(el: HTMLVideoElement): boolean {
   return el.srcObject.getVideoTracks().some((t) => localIds.has(t.id));
 }
 
-function findLiveCallVisualSources(): {
+function findLiveCallVisualSources(allowCanvasScan: boolean): {
   remote: HTMLVideoElement | HTMLCanvasElement | null;
   local: HTMLVideoElement | null;
 } {
@@ -213,6 +223,8 @@ function findLiveCallVisualSources(): {
     if (el.dataset.wapInternal === '1') continue;
     if (el.closest('#main [data-id]')) continue;
     if (el.readyState < 2 || el.videoWidth <= 0 || el.videoHeight <= 0) continue;
+    if (!(el.srcObject instanceof MediaStream)) continue;
+    if (!el.srcObject.getVideoTracks().some((t) => t.readyState === 'live')) continue;
 
     const rect = el.getBoundingClientRect();
     const area = rect.width * rect.height || el.videoWidth * el.videoHeight * 0.01;
@@ -245,7 +257,8 @@ function findLiveCallVisualSources(): {
   }
 
   // Catch WhatsApp Web WebCodecs/WASM remote video rendered onto a <canvas>
-  if (!remoteEl) {
+  // ONLY when WebRTC already confirmed an active video track
+  if (allowCanvasScan && !remoteEl) {
     let bestCanvas: HTMLCanvasElement | null = null;
     let bestCanvasArea = 0;
     for (const node of document.querySelectorAll('canvas')) {
@@ -274,7 +287,7 @@ function hasAnyVideo(): boolean {
   ) {
     return true;
   }
-  const domSources = findLiveCallVisualSources();
+  const domSources = findLiveCallVisualSources(false);
   return Boolean(domSources.remote || domSources.local);
 }
 
@@ -295,7 +308,14 @@ export function getCallState(): CallStatePayload {
 }
 
 function emitState(): void {
+  lastStateEmitAt = performance.now();
   emitRef?.('call:state', getCallState());
+}
+
+function emitStateThrottled(): void {
+  if (performance.now() - lastStateEmitAt >= STATE_EMIT_MIN_INTERVAL_MS) {
+    emitState();
+  }
 }
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -572,7 +592,7 @@ function recomputeCallActivity(): void {
     activeUnmutedTracks(remoteAudioTracks).length > 0 ||
     activeUnmutedTracks(remoteVideoTracks).length > 0;
   const hasAnyTrack = hasAnyLiveUnmutedTrack();
-  const hasCallUi = detectCallUiInDom();
+  const hasCallUi = (anyConnectedPc && hasAnyTrack) || hasRemoteLive ? false : detectCallUiInDom();
 
   const nowActive = (anyConnectedPc && hasAnyTrack) || hasRemoteLive || hasCallUi;
 
@@ -640,13 +660,15 @@ function drawContained(
 
 function createDynamicVideoCompositeCanvas(): {
   canvas: HTMLCanvasElement;
+  renderFrame: () => void;
   cleanup: () => void;
 } {
   const canvas = document.createElement('canvas');
   canvas.width = VIDEO_WIDTH;
   canvas.height = VIDEO_HEIGHT;
   canvas.dataset.wapInternal = '1';
-  const ctx = canvas.getContext('2d');
+  const ctx =
+    canvas.getContext('2d', { alpha: false, desynchronized: true }) || canvas.getContext('2d');
 
   if (ctx) {
     ctx.fillStyle = '#0b141a';
@@ -683,18 +705,17 @@ function createDynamicVideoCompositeCanvas(): {
     return nextId;
   };
 
-  let cachedDomSources = findLiveCallVisualSources();
+  let cachedDomSources = findLiveCallVisualSources(true);
   let lastScanAt = 0;
-  let rafId = 0;
   let stopped = false;
 
-  const draw = () => {
-    if (stopped) return;
+  const renderFrame = () => {
+    if (stopped || !ctx) return;
     const now = performance.now();
 
-    if (now - lastScanAt >= 250) {
+    if (now - lastScanAt >= 600) {
       lastScanAt = now;
-      cachedDomSources = findLiveCallVisualSources();
+      cachedDomSources = findLiveCallVisualSources(true);
       const latestRemote = liveTracks(remoteVideoTracks)[0];
       const latestLocal = activeUnmutedTracks(localVideoTracks)[0];
       boundRemoteTrackId = syncFallbackTrack(remoteFallbackEl, latestRemote, boundRemoteTrackId);
@@ -709,65 +730,57 @@ function createDynamicVideoCompositeCanvas(): {
     const remoteSrc = cachedDomSources.remote ?? remoteFallbackReady;
     const localSrc = cachedDomSources.local ?? localFallbackReady;
 
-    if (ctx) {
-      ctx.fillStyle = '#0b141a';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#0b141a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      if (remoteSrc) {
-        drawContained(ctx, remoteSrc, canvas.width, canvas.height);
+    if (remoteSrc) {
+      drawContained(ctx, remoteSrc, canvas.width, canvas.height);
 
-        if (localSrc && localSrc !== remoteSrc) {
-          const { w: lw, h: lh } = getSourceDimensions(localSrc);
-          if (lw > 0 && lh > 0) {
-            const maxPipW = 280;
-            const maxPipH = 200;
-            const scale = Math.min(maxPipW / lw, maxPipH / lh);
-            const pipW = Math.round(lw * scale);
-            const pipH = Math.round(lh * scale);
-            const margin = 20;
-            const x = canvas.width - pipW - margin;
-            const y = canvas.height - pipH - margin;
+      if (localSrc && localSrc !== remoteSrc) {
+        const { w: lw, h: lh } = getSourceDimensions(localSrc);
+        if (lw > 0 && lh > 0) {
+          const maxPipW = 210;
+          const maxPipH = 150;
+          const scale = Math.min(maxPipW / lw, maxPipH / lh);
+          const pipW = Math.round(lw * scale);
+          const pipH = Math.round(lh * scale);
+          const margin = 16;
+          const x = canvas.width - pipW - margin;
+          const y = canvas.height - pipH - margin;
 
-            ctx.save();
-            ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-            ctx.shadowBlur = 14;
-            ctx.shadowOffsetY = 4;
-            drawRoundedRectPath(ctx, x, y, pipW, pipH, 12);
-            ctx.fillStyle = '#111b21';
-            ctx.fill();
-            ctx.restore();
+          ctx.save();
+          drawRoundedRectPath(ctx, x, y, pipW, pipH, 10);
+          ctx.fillStyle = '#111b21';
+          ctx.fill();
+          ctx.clip();
+          ctx.drawImage(localSrc, x, y, pipW, pipH);
+          ctx.restore();
 
-            ctx.save();
-            drawRoundedRectPath(ctx, x, y, pipW, pipH, 12);
-            ctx.clip();
-            ctx.drawImage(localSrc, x, y, pipW, pipH);
-            ctx.restore();
-
-            ctx.save();
-            drawRoundedRectPath(ctx, x, y, pipW, pipH, 12);
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-            ctx.lineWidth = 2;
-            ctx.stroke();
-            ctx.restore();
-          }
+          ctx.save();
+          drawRoundedRectPath(ctx, x, y, pipW, pipH, 10);
+          ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.restore();
         }
-      } else if (localSrc) {
-        drawContained(ctx, localSrc, canvas.width, canvas.height);
       }
+    } else if (localSrc) {
+      drawContained(ctx, localSrc, canvas.width, canvas.height);
     }
-
-    rafId = requestAnimationFrame(draw);
   };
-  draw();
+
+  renderFrame();
 
   const cleanup = () => {
     stopped = true;
-    cancelAnimationFrame(rafId);
     remoteFallbackEl.srcObject = null;
     localFallbackEl.srcObject = null;
   };
 
-  return { canvas, cleanup };
+  return { canvas, renderFrame, cleanup };
 }
 
 async function findSupportedH264VideoConfig(
@@ -780,7 +793,29 @@ async function findSupportedH264VideoConfig(
   }
   const candidates: VideoEncoderConfig[] = [
     {
-      codec: 'avc1.42001f', // Baseline L3.1 (universal WhatsApp Android/iOS/Web compatibility)
+      codec: 'avc1.42001f', // Baseline L3.1 + hardware/realtime (lightest on Core i3)
+      width,
+      height,
+      bitrate: VIDEO_BITRATE,
+      bitrateMode: 'variable',
+      latencyMode: 'realtime',
+      hardwareAcceleration: 'prefer-hardware',
+      framerate: fps,
+      avc: { format: 'avc' }
+    },
+    {
+      codec: 'avc1.42E01F',
+      width,
+      height,
+      bitrate: VIDEO_BITRATE,
+      bitrateMode: 'variable',
+      latencyMode: 'realtime',
+      hardwareAcceleration: 'prefer-hardware',
+      framerate: fps,
+      avc: { format: 'avc' }
+    },
+    {
+      codec: 'avc1.42001f',
       width,
       height,
       bitrate: VIDEO_BITRATE,
@@ -864,35 +899,256 @@ function concatInt16(chunks: Int16Array[], totalSamples: number): Int16Array {
   return out;
 }
 
-function queueWasmPcmFlush(session: WebCodecsSession): void {
-  if (!session.wasmSessionId || session.wasmPcmSamples === 0) return;
-  const pcm = concatInt16(session.wasmPcmChunks, session.wasmPcmSamples);
-  session.wasmPcmChunks = [];
-  session.wasmPcmSamples = 0;
+function slicePcmChunks(
+  chunks: Int16Array[],
+  totalSamples: number,
+  sliceSamples: number
+): Int16Array[] {
+  if (totalSamples <= 0 || chunks.length === 0) return [];
+  const full = concatInt16(chunks, totalSamples);
+  const slices: Int16Array[] = [];
+  for (let offset = 0; offset < full.length; offset += sliceSamples) {
+    slices.push(full.subarray(offset, Math.min(offset + sliceSamples, full.length)));
+  }
+  return slices;
+}
 
-  const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
-  const pcmBase64 = bytesToBase64(bytes);
-  const sessionId = session.wasmSessionId;
+function concatUint8(parts: Uint8Array[]): Uint8Array {
+  let total = 0;
+  for (const p of parts) total += p.byteLength;
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const p of parts) {
+    out.set(p, pos);
+    pos += p.byteLength;
+  }
+  return out;
+}
 
-  session.wasmQueue = session.wasmQueue
-    .then(async () => {
-      const res = await callBgAac<{ ok: boolean; adtsBase64?: string }>({
+async function encodePcmToMp3WithProgress(
+  pcmChunks: Int16Array[],
+  totalSamples: number,
+  sampleRate: number,
+  onProgress: (percent: number, stage: string, detail: string) => void
+): Promise<Uint8Array> {
+  const sliceSamples = Math.max(4096, Math.round(sampleRate * PCM_SLICE_SECONDS));
+  const slices = slicePcmChunks(pcmChunks, totalSamples, sliceSamples);
+  if (slices.length === 0) return new Uint8Array(0);
+
+  const totalSec = Math.max(1, Math.round(totalSamples / sampleRate));
+  const bitrateKbps = Math.round(AUDIO_BITRATE / 1000);
+  const initRes = await callBgEncoder<{ ok: boolean; sessionId?: string }>({
+    type: 'MP3_ENC_INIT',
+    sampleRate,
+    channels: 1,
+    bitrateKbps,
+    totalFrames: totalSamples
+  });
+  const sessionId = initRes?.sessionId;
+  if (!sessionId) {
+    throw new Error('Falha ao iniciar codificador MP3.');
+  }
+
+  const mp3Parts: Uint8Array[] = [];
+  let processedSamples = 0;
+
+  try {
+    for (let i = 0; i < slices.length; i++) {
+      const slice = slices[i];
+      const bytes = new Uint8Array(slice.buffer, slice.byteOffset, slice.byteLength);
+      const pcmBase64 = bytesToBase64(bytes);
+      const res = await callBgEncoder<{ ok: boolean; mp3Base64?: string }>({
+        type: 'MP3_ENC_CHUNK',
+        sessionId,
+        pcmBase64
+      });
+      if (res?.mp3Base64) {
+        mp3Parts.push(base64ToBytes(res.mp3Base64));
+      }
+      processedSamples += slice.length;
+      const pct = 10 + Math.round(((i + 1) / slices.length) * 78);
+      const doneSec = Math.min(totalSec, Math.round(processedSamples / sampleRate));
+      onProgress(pct, 'Codificando áudio MP3...', `Parte ${i + 1}/${slices.length} • ${doneSec}s / ${totalSec}s`);
+      await yieldToUi();
+    }
+
+    const flushRes = await callBgEncoder<{
+      ok: boolean;
+      mp3Base64?: string;
+      headBase64?: string;
+    }>({
+      type: 'MP3_ENC_FLUSH',
+      sessionId
+    });
+    if (flushRes?.mp3Base64) {
+      mp3Parts.push(base64ToBytes(flushRes.mp3Base64));
+    }
+    const mp3Bytes = concatUint8(mp3Parts);
+    if (flushRes?.headBase64) {
+      const headBytes = base64ToBytes(flushRes.headBase64);
+      if (headBytes.byteLength > 0 && headBytes.byteLength <= mp3Bytes.byteLength) {
+        mp3Bytes.set(headBytes, 0);
+      }
+    }
+    return mp3Bytes;
+  } catch (err) {
+    callBgEncoder({ type: 'MP3_ENC_CLOSE', sessionId }).catch(() => {});
+    throw err;
+  }
+}
+
+async function encodePcmToAacWithProgress(
+  pcmChunks: Int16Array[],
+  totalSamples: number,
+  sampleRate: number,
+  onProgress: (percent: number, stage: string, detail: string) => void
+): Promise<EncodedChunkEntry[]> {
+  const sliceSamples = Math.max(4096, Math.round(sampleRate * PCM_SLICE_SECONDS));
+  const slices = slicePcmChunks(pcmChunks, totalSamples, sliceSamples);
+  if (slices.length === 0) return [];
+
+  const totalSec = Math.max(1, Math.round(totalSamples / sampleRate));
+
+  // 1) Try native WebCodecs AudioEncoder post-call (Windows/macOS)
+  if (await isNativeAacSupported(sampleRate, 1)) {
+    const nativeChunks: EncodedChunkEntry[] = [];
+    let audioEncoder: AudioEncoder | null = null;
+    try {
+      audioEncoder = new AudioEncoder({
+        output: (chunk, meta) => {
+          const buf = new Uint8Array(chunk.byteLength);
+          chunk.copyTo(buf);
+          nativeChunks.push({
+            data: buf,
+            type: chunk.type,
+            timestamp: chunk.timestamp,
+            duration: chunk.duration ?? Math.round((1024 / sampleRate) * 1_000_000),
+            meta
+          });
+        },
+        error: () => {
+          // Handled via empty fallback check below
+        }
+      });
+      audioEncoder.configure({
+        codec: 'mp4a.40.2',
+        sampleRate,
+        numberOfChannels: 1,
+        bitrate: AUDIO_BITRATE
+      });
+
+      const BLOCK = 4096;
+      let sampleCursor = 0;
+      for (let i = 0; i < slices.length; i++) {
+        const slice = slices[i];
+        for (let off = 0; off < slice.length; off += BLOCK) {
+          const sub = slice.subarray(off, Math.min(off + BLOCK, slice.length));
+          const f32 = new Float32Array(sub.length);
+          for (let j = 0; j < sub.length; j++) {
+            const v = sub[j];
+            f32[j] = v < 0 ? v / 32768 : v / 32767;
+          }
+          const ad = new AudioData({
+            format: 'f32-planar',
+            sampleRate,
+            numberOfFrames: f32.length,
+            numberOfChannels: 1,
+            timestamp: Math.round((sampleCursor / sampleRate) * 1_000_000),
+            data: f32
+          });
+          audioEncoder.encode(ad);
+          ad.close();
+          sampleCursor += f32.length;
+        }
+        const pct = 15 + Math.round(((i + 1) / slices.length) * 65);
+        const doneSec = Math.min(totalSec, Math.round(sampleCursor / sampleRate));
+        onProgress(pct, 'Codificando áudio AAC...', `Parte ${i + 1}/${slices.length} • ${doneSec}s / ${totalSec}s`);
+        await yieldToUi();
+      }
+
+      if (audioEncoder.state === 'configured') {
+        await audioEncoder.flush();
+      }
+      audioEncoder.close();
+      audioEncoder = null;
+
+      if (nativeChunks.length > 0) {
+        return nativeChunks;
+      }
+    } catch {
+      try {
+        audioEncoder?.close();
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  // 2) Fallback: FFmpeg WASM AAC-LC in background worker (Linux/Firefox)
+  const initRes = await callBgEncoder<{ ok: boolean; sessionId?: string }>({
+    type: 'AAC_ENC_INIT',
+    sampleRate,
+    channels: 1,
+    bitrateKbps: Math.round(AUDIO_BITRATE / 1000)
+  });
+  const sessionId = initRes?.sessionId;
+  if (!sessionId) {
+    throw new Error('Falha ao iniciar codificador AAC-LC.');
+  }
+
+  const rawFrames: Uint8Array[] = [];
+  let processedSamples = 0;
+  try {
+    for (let i = 0; i < slices.length; i++) {
+      const slice = slices[i];
+      const bytes = new Uint8Array(slice.buffer, slice.byteOffset, slice.byteLength);
+      const pcmBase64 = bytesToBase64(bytes);
+      const res = await callBgEncoder<{ ok: boolean; adtsBase64?: string }>({
         type: 'AAC_ENC_CHUNK',
         sessionId,
         pcmBase64
       });
       if (res?.adtsBase64) {
         const frames = parseAdtsFrames(base64ToBytes(res.adtsBase64));
-        for (const f of frames) {
-          session.wasmRawFrames.push(f);
-          recordedBytes += f.byteLength;
-        }
-        emitState();
+        for (const f of frames) rawFrames.push(f);
       }
-    })
-    .catch(() => {
-      // Individual chunk failure is non-fatal; keep recording
+      processedSamples += slice.length;
+      const pct = 15 + Math.round(((i + 1) / slices.length) * 65);
+      const doneSec = Math.min(totalSec, Math.round(processedSamples / sampleRate));
+      onProgress(pct, 'Codificando áudio AAC...', `Parte ${i + 1}/${slices.length} • ${doneSec}s / ${totalSec}s`);
+      await yieldToUi();
+    }
+
+    const flushRes = await callBgEncoder<{ ok: boolean; adtsBase64?: string }>({
+      type: 'AAC_ENC_FLUSH',
+      sessionId
     });
+    if (flushRes?.adtsBase64) {
+      const frames = parseAdtsFrames(base64ToBytes(flushRes.adtsBase64));
+      for (const f of frames) rawFrames.push(f);
+    }
+  } catch (err) {
+    callBgEncoder({ type: 'AAC_ENC_CLOSE', sessionId }).catch(() => {});
+    throw err;
+  }
+
+  return rawFrames.map((data, idx) => ({
+    data,
+    type: 'key' as const,
+    timestamp: Math.round(((idx * 1024) / sampleRate) * 1_000_000),
+    duration: Math.round((1024 / sampleRate) * 1_000_000),
+    meta:
+      idx === 0
+        ? {
+            decoderConfig: {
+              codec: 'mp4a.40.2',
+              sampleRate,
+              numberOfChannels: 1,
+              description: buildAacAudioSpecificConfig(sampleRate, 1)
+            }
+          }
+        : undefined
+  }));
 }
 
 async function createAudioMixBus(
@@ -1059,14 +1315,18 @@ async function startWebCodecsMp4Session(
   audioSources: Array<{ track: MediaStreamTrack; isRemote: boolean }>
 ): Promise<boolean> {
   const mix = await createAudioMixBus(audioSources);
+  const hasVideo = Boolean(willRecordVideo && h264Config);
+  if (!mix && !hasVideo) {
+    return false;
+  }
+
   const sampleRate = mix?.audioCtx.sampleRate || 48_000;
-  const nativeAac = mix ? await isNativeAacSupported(sampleRate, 1) : false;
 
   const session: WebCodecsSession = {
     active: true,
     stopping: false,
     willRecordVideo,
-    hasVideo: Boolean(willRecordVideo && h264Config),
+    hasVideo,
     sampleRate,
     startPerfMs: performance.now(),
     videoEncoder: null,
@@ -1074,81 +1334,24 @@ async function startWebCodecsMp4Session(
     lastVideoTsUs: -1000,
     frameIdx: 0,
     videoChunks: [],
-    audioEncoder: null,
-    audioChunks: [],
-    audioMode: 'none',
-    wasmSessionId: null,
-    wasmPcmChunks: [],
-    wasmPcmSamples: 0,
-    wasmQueue: Promise.resolve(),
-    wasmRawFrames: [],
+    videoBytes: 0,
+    pcmChunks: [],
+    pcmSamples: 0,
     audioReaderCancel: null,
     canvasCleanup: null,
     audioCleanup: mix ? () => disposeAudioMix(mix) : null
   };
 
-  // 1) Set up Audio encoder (native WebCodecs AAC-LC on Win/Mac, or FFmpeg WASM AAC-LC on Linux/Firefox)
+  const updateEstimatedBytes = () => {
+    recordedBytes =
+      session.videoBytes + Math.round((session.pcmSamples / session.sampleRate) * (AUDIO_BITRATE / 8));
+    emitStateThrottled();
+  };
+
+  // 1) Lightweight audio capture ONLY (zero audio encoding during the call for Core i3 smoothness)
   if (mix) {
     const audioTrack = mix.dest.stream.getAudioTracks()[0];
-
-    if (nativeAac) {
-      try {
-        const audioEncoder = new AudioEncoder({
-          output: (chunk, meta) => {
-            const buf = new Uint8Array(chunk.byteLength);
-            chunk.copyTo(buf);
-            session.audioChunks.push({
-              data: buf,
-              type: chunk.type,
-              timestamp: chunk.timestamp,
-              duration: chunk.duration ?? Math.round((1024 / sampleRate) * 1_000_000),
-              meta
-            });
-            recordedBytes += buf.byteLength;
-            emitState();
-          },
-          error: () => {
-            // Non-fatal; keep recording video if active
-          }
-        });
-        audioEncoder.configure({
-          codec: 'mp4a.40.2',
-          sampleRate,
-          numberOfChannels: 1,
-          bitrate: AUDIO_BITRATE
-        });
-        session.audioEncoder = audioEncoder;
-        session.audioMode = 'native_aac';
-      } catch {
-        session.audioEncoder = null;
-      }
-    }
-
-    if (session.audioMode === 'none') {
-      try {
-        const initRes = await callBgAac<{ ok: boolean; sessionId?: string }>({
-          type: 'AAC_ENC_INIT',
-          sampleRate,
-          channels: 1,
-          bitrateKbps: Math.round(AUDIO_BITRATE / 1000)
-        });
-        if (initRes?.sessionId) {
-          session.wasmSessionId = initRes.sessionId;
-          session.audioMode = 'wasm_aac';
-        }
-      } catch (err) {
-        emitRef?.('call:recording_error', {
-          message: `Aviso: falha ao iniciar áudio AAC (${err instanceof Error ? err.message : String(err)}).`
-        });
-        if (!session.hasVideo) {
-          disposeAudioMix(mix);
-          return false;
-        }
-      }
-    }
-
-    // Feed audio samples from the mixed destination into whichever AAC encoder is active
-    if (session.audioMode !== 'none' && audioTrack) {
+    if (audioTrack) {
       const TrackProcessorCtor = (window as any).MediaStreamTrackProcessor;
       if (typeof TrackProcessorCtor === 'function') {
         try {
@@ -1165,17 +1368,11 @@ async function startWebCodecsMp4Session(
               const { value, done } = await reader.read();
               if (done || !value) break;
               try {
-                if (session.audioMode === 'native_aac' && session.audioEncoder) {
-                  session.audioEncoder.encode(value);
-                } else if (session.audioMode === 'wasm_aac' && session.wasmSessionId) {
-                  const f32 = extractMonoFloat32(value);
-                  const i16 = float32ToInt16(f32);
-                  session.wasmPcmChunks.push(i16);
-                  session.wasmPcmSamples += i16.length;
-                  if (session.wasmPcmSamples >= sampleRate * 2) {
-                    queueWasmPcmFlush(session);
-                  }
-                }
+                const f32 = extractMonoFloat32(value);
+                const i16 = float32ToInt16(f32);
+                session.pcmChunks.push(i16);
+                session.pcmSamples += i16.length;
+                updateEstimatedBytes();
               } catch {
                 // Ignore single frame errors
               } finally {
@@ -1196,38 +1393,14 @@ async function startWebCodecsMp4Session(
           const muteGain = mix.audioCtx.createGain();
           muteGain.gain.value = 0;
           const mixSource = mix.audioCtx.createMediaStreamSource(mix.dest.stream);
-          let audioTsSamples = 0;
 
           proc.onaudioprocess = (ev) => {
             if (!session.active || session.stopping) return;
             const ch0 = ev.inputBuffer.getChannelData(0);
-            const copy = new Float32Array(ch0.length);
-            copy.set(ch0);
-
-            if (session.audioMode === 'native_aac' && session.audioEncoder) {
-              try {
-                const ad = new AudioData({
-                  format: 'f32-planar',
-                  sampleRate,
-                  numberOfFrames: copy.length,
-                  numberOfChannels: 1,
-                  timestamp: Math.round((audioTsSamples / sampleRate) * 1_000_000),
-                  data: copy
-                });
-                session.audioEncoder.encode(ad);
-                ad.close();
-                audioTsSamples += copy.length;
-              } catch {
-                // Ignore single frame errors
-              }
-            } else if (session.audioMode === 'wasm_aac' && session.wasmSessionId) {
-              const i16 = float32ToInt16(copy);
-              session.wasmPcmChunks.push(i16);
-              session.wasmPcmSamples += i16.length;
-              if (session.wasmPcmSamples >= sampleRate * 2) {
-                queueWasmPcmFlush(session);
-              }
-            }
+            const i16 = float32ToInt16(ch0);
+            session.pcmChunks.push(i16);
+            session.pcmSamples += i16.length;
+            updateEstimatedBytes();
           };
 
           mixSource.connect(proc);
@@ -1244,7 +1417,7 @@ async function startWebCodecsMp4Session(
     }
   }
 
-  // 2) Set up H.264 VideoEncoder with dynamic Remote Large + Local PiP canvas
+  // 2) Lightweight on-demand H.264 video capture (960x540 @ 15fps, no rAF loop, no shadowBlur)
   if (session.hasVideo && h264Config) {
     const comp = createDynamicVideoCompositeCanvas();
     session.canvasCleanup = comp.cleanup;
@@ -1260,8 +1433,8 @@ async function startWebCodecsMp4Session(
           duration: chunk.duration ?? VIDEO_FRAME_DURATION_US,
           meta
         });
-        recordedBytes += buf.byteLength;
-        emitState();
+        session.videoBytes += buf.byteLength;
+        updateEstimatedBytes();
       },
       error: (err) => {
         emitRef?.('call:recording_error', {
@@ -1273,11 +1446,14 @@ async function startWebCodecsMp4Session(
     videoEncoder.configure(h264Config);
     session.videoEncoder = videoEncoder;
 
-    const intervalMs = Math.max(20, Math.round(1000 / VIDEO_FPS));
+    const intervalMs = Math.max(33, Math.round(1000 / VIDEO_FPS));
     session.videoTimer = window.setInterval(() => {
       if (!session.active || session.stopping || !session.videoEncoder) return;
       if (session.videoEncoder.state !== 'configured') return;
-      if (session.videoEncoder.encodeQueueSize > 8) return;
+      // Strict backpressure so recording never starves WhatsApp's live WebRTC call on Core i3
+      if (session.videoEncoder.encodeQueueSize > 2) return;
+
+      comp.renderFrame();
 
       const rawTsUs = Math.round((performance.now() - session.startPerfMs) * 1000);
       const tsUs = Math.max(session.lastVideoTsUs + 1000, rawTsUs);
@@ -1302,7 +1478,7 @@ async function startWebCodecsMp4Session(
 
   webCodecsSession = session;
   recordingKind = session.hasVideo ? 'video' : 'audio';
-  recordingMime = session.hasVideo ? 'video/mp4' : 'audio/mp4';
+  recordingMime = session.hasVideo ? 'video/mp4' : 'audio/mpeg';
   recordingContactName = getCallContactName();
   recordedBytes = 0;
   recordingStartedAt = Date.now();
@@ -1310,125 +1486,142 @@ async function startWebCodecsMp4Session(
   return true;
 }
 
-async function stopWebCodecsMp4Session(
+async function finalizeCapturedSession(
   session: WebCodecsSession,
+  startedAt: number,
+  kind: 'audio' | 'video',
+  contactName: string,
   reason: 'manual' | 'call_ended'
 ): Promise<void> {
-  session.stopping = true;
-  session.active = false;
-  webCodecsSession = null;
-
-  const startedAt = recordingStartedAt ?? Date.now();
-  const kind = session.hasVideo ? 'video' : 'audio';
-  const contactName = recordingContactName || 'Chamada WhatsApp';
-  const baseMime = session.hasVideo ? 'video/mp4' : 'audio/mp4';
-
-  if (session.videoTimer !== null) {
-    window.clearInterval(session.videoTimer);
-    session.videoTimer = null;
-  }
-  if (session.audioReaderCancel) {
-    try {
-      session.audioReaderCancel();
-    } catch {
-      // Ignore
-    }
-    session.audioReaderCancel = null;
-  }
-
-  recordingStartedAt = undefined;
-  recordedBytes = 0;
-  emitState();
-
-  // Flush video encoder
-  if (session.videoEncoder) {
-    try {
-      if (session.videoEncoder.state === 'configured') {
-        await session.videoEncoder.flush();
-      }
-    } catch {
-      // Ignore flush errors
-    }
-    try {
-      session.videoEncoder.close();
-    } catch {
-      // Ignore close errors
-    }
-    session.videoEncoder = null;
-  }
-
-  // Flush audio encoder (native or WASM)
-  if (session.audioMode === 'native_aac' && session.audioEncoder) {
-    try {
-      if (session.audioEncoder.state === 'configured') {
-        await session.audioEncoder.flush();
-      }
-    } catch {
-      // Ignore
-    }
-    try {
-      session.audioEncoder.close();
-    } catch {
-      // Ignore
-    }
-    session.audioEncoder = null;
-  } else if (session.audioMode === 'wasm_aac' && session.wasmSessionId) {
-    queueWasmPcmFlush(session);
-    await session.wasmQueue;
-    const sessionId = session.wasmSessionId;
-    session.wasmSessionId = null;
-    try {
-      const res = await callBgAac<{ ok: boolean; adtsBase64?: string }>({
-        type: 'AAC_ENC_FLUSH',
-        sessionId
-      });
-      if (res?.adtsBase64) {
-        const frames = parseAdtsFrames(base64ToBytes(res.adtsBase64));
-        for (const f of frames) session.wasmRawFrames.push(f);
-      }
-    } catch {
-      callBgAac({ type: 'AAC_ENC_CLOSE', sessionId }).catch(() => {});
-    }
-  }
-
-  // Release canvas & audio resources
-  session.canvasCleanup?.();
-  session.audioCleanup?.();
-
-  // Convert raw WASM AAC-LC frames into timestamped chunk entries (1024 samples/frame)
-  const audioEntries: EncodedChunkEntry[] =
-    session.audioMode === 'wasm_aac'
-      ? session.wasmRawFrames.map((data, idx) => ({
-          data,
-          type: 'key' as const,
-          timestamp: Math.round(((idx * 1024) / session.sampleRate) * 1_000_000),
-          duration: Math.round((1024 / session.sampleRate) * 1_000_000),
-          meta:
-            idx === 0
-              ? {
-                  decoderConfig: {
-                    codec: 'mp4a.40.2',
-                    sampleRate: session.sampleRate,
-                    numberOfChannels: 1,
-                    description: buildAacAudioSpecificConfig(session.sampleRate, 1)
-                  }
-                }
-              : undefined
-        }))
-      : session.audioChunks;
-
-  const hasVideo = session.videoChunks.length > 0;
-  const hasAudio = audioEntries.length > 0;
-
-  if (!hasVideo && !hasAudio) {
-    emitRef?.('call:recording_error', {
-      message:
-        'A gravação terminou vazia (0 bytes). Confirme que o áudio/vídeo da chamada está ativo e tente novamente.'
-    });
-    return;
-  }
-
+  let finishedCleanly = false;
   try {
+    // AUDIO-ONLY CALL -> MP3 (audio/mpeg)
+    if (!session.hasVideo) {
+      const pcmChunks = session.pcmChunks;
+      const totalSamples = session.pcmSamples;
+      session.pcmChunks = [];
+      session.pcmSamples = 0;
+
+      if (totalSamples === 0 || pcmChunks.length === 0) {
+        emitRef?.('call:recording_error', {
+          message:
+            'A gravação terminou vazia (0 bytes). Confirme que o áudio da chamada está ativo e tente novamente.'
+        });
+        return;
+      }
+
+      const mp3Bytes = await encodePcmToMp3WithProgress(
+        pcmChunks,
+        totalSamples,
+        session.sampleRate,
+        (percent, stage, detail) => {
+          emitEncodingProgress({ active: true, stage, percent, detail, kind: 'audio' });
+        }
+      );
+
+      if (mp3Bytes.byteLength === 0) {
+        emitRef?.('call:recording_error', {
+          message: 'O codificador MP3 não gerou dados de áudio.'
+        });
+        return;
+      }
+
+      emitEncodingProgress({
+        active: true,
+        stage: 'Finalizando arquivo MP3...',
+        percent: 94,
+        kind: 'audio'
+      });
+      await yieldToUi();
+
+      const mp3Blob = new Blob([new Uint8Array(mp3Bytes)], { type: 'audio/mpeg' });
+      emitEncodingProgress({
+        active: true,
+        stage: 'Salvando e iniciando download...',
+        percent: 97,
+        kind: 'audio'
+      });
+      await finishAndEmitBlob(mp3Blob, startedAt, 'audio', contactName, 'audio/mpeg', reason);
+
+      finishedCleanly = true;
+      emitEncodingProgress({
+        active: true,
+        stage: 'Arquivo MP3 pronto!',
+        percent: 100,
+        kind: 'audio'
+      });
+      window.setTimeout(() => {
+        emitEncodingProgress({ active: false, stage: '', percent: 0 });
+      }, 500);
+      return;
+    }
+
+    // VIDEO CALL -> Non-fragmented FastStart MP4 (H.264 + AAC-LC)
+    emitEncodingProgress({
+      active: true,
+      stage: 'Finalizando vídeo H.264...',
+      percent: 8,
+      kind: 'video'
+    });
+    if (session.videoEncoder) {
+      try {
+        if (session.videoEncoder.state === 'configured') {
+          await session.videoEncoder.flush();
+        }
+      } catch {
+        // Ignore flush errors
+      }
+      try {
+        session.videoEncoder.close();
+      } catch {
+        // Ignore close errors
+      }
+      session.videoEncoder = null;
+    }
+
+    const pcmChunks = session.pcmChunks;
+    const totalSamples = session.pcmSamples;
+    session.pcmChunks = [];
+    session.pcmSamples = 0;
+
+    let audioEntries: EncodedChunkEntry[] = [];
+    if (totalSamples > 0 && pcmChunks.length > 0) {
+      try {
+        audioEntries = await encodePcmToAacWithProgress(
+          pcmChunks,
+          totalSamples,
+          session.sampleRate,
+          (percent, stage, detail) => {
+            emitEncodingProgress({ active: true, stage, percent, detail, kind: 'video' });
+          }
+        );
+      } catch (err) {
+        emitRef?.('call:recording_error', {
+          message: `Aviso: falha ao codificar áudio AAC (${err instanceof Error ? err.message : String(err)}).`
+        });
+      }
+    }
+
+    const hasVideo = session.videoChunks.length > 0;
+    const hasAudio = audioEntries.length > 0;
+
+    if (!hasVideo && !hasAudio) {
+      emitRef?.('call:recording_error', {
+        message:
+          'A gravação terminou vazia (0 bytes). Confirme que o áudio/vídeo da chamada está ativo e tente novamente.'
+      });
+      return;
+    }
+
+    emitEncodingProgress({
+      active: true,
+      stage: 'Montando arquivo MP4 compatível...',
+      percent: 86,
+      detail: 'Intercalando áudio e vídeo (FastStart)...',
+      kind: 'video'
+    });
+    await yieldToUi();
+
     const muxer = new Muxer({
       target: new ArrayBufferTarget(),
       fastStart: 'in-memory',
@@ -1446,8 +1639,7 @@ async function stopWebCodecsMp4Session(
     while (vi < session.videoChunks.length || ai < audioEntries.length) {
       const nextV = session.videoChunks[vi];
       const nextA = audioEntries[ai];
-      const takeVideo =
-        nextV && (!nextA || nextV.timestamp <= nextA.timestamp);
+      const takeVideo = nextV && (!nextA || nextV.timestamp <= nextA.timestamp);
 
       if (takeVideo && nextV) {
         const meta = !sentVideoMeta && nextV.meta ? (nextV.meta as EncodedVideoChunkMetadata) : nextV.meta;
@@ -1473,12 +1665,33 @@ async function stopWebCodecsMp4Session(
     }
 
     muxer.finalize();
-    const mp4Blob = new Blob([muxer.target.buffer], { type: baseMime });
-    await finishAndEmitBlob(mp4Blob, startedAt, kind, contactName, baseMime, reason);
+    const mp4Blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
+    emitEncodingProgress({
+      active: true,
+      stage: 'Salvando e iniciando download...',
+      percent: 95,
+      kind: 'video'
+    });
+    await finishAndEmitBlob(mp4Blob, startedAt, kind, contactName, 'video/mp4', reason);
+
+    finishedCleanly = true;
+    emitEncodingProgress({
+      active: true,
+      stage: 'Arquivo MP4 pronto!',
+      percent: 100,
+      kind: 'video'
+    });
+    window.setTimeout(() => {
+      emitEncodingProgress({ active: false, stage: '', percent: 0 });
+    }, 500);
   } catch (err) {
     emitRef?.('call:recording_error', {
-      message: `Erro ao gerar MP4 compatível: ${err instanceof Error ? err.message : String(err)}`
+      message: `Erro ao codificar gravação: ${err instanceof Error ? err.message : String(err)}`
     });
+  } finally {
+    if (!finishedCleanly) {
+      emitEncodingProgress({ active: false, stage: '', percent: 0 });
+    }
   }
 }
 
@@ -1496,13 +1709,10 @@ export async function startCallRecording(options?: { recordVideo?: boolean }): P
   const rAudio = liveTracks(remoteAudioTracks);
   const tapAudio = liveTracks(webAudioTapTracks);
   const lAudio = liveTracks(localAudioTracks);
-  const domVisuals = findLiveCallVisualSources();
-  const hasAnyVisual = Boolean(
-    domVisuals.remote ||
-      domVisuals.local ||
-      liveTracks(remoteVideoTracks).length > 0 ||
-      activeUnmutedTracks(localVideoTracks).length > 0
-  );
+  const hasWebRtcVideo =
+    liveTracks(remoteVideoTracks).length > 0 || activeUnmutedTracks(localVideoTracks).length > 0;
+  const domVisuals = findLiveCallVisualSources(hasWebRtcVideo);
+  const hasAnyVisual = Boolean(hasWebRtcVideo || domVisuals.remote || domVisuals.local);
 
   const audioById = new Map<string, { track: MediaStreamTrack; isRemote: boolean }>();
   // Prefer Web Audio API output tap tracks (captures headphones, Bluetooth, USB, speakers, AudioWorklet)
@@ -1528,19 +1738,21 @@ export async function startCallRecording(options?: { recordVideo?: boolean }): P
     throw new Error('Nenhuma chamada ativa com áudio ou vídeo em fluxo detectada para gravar.');
   }
 
-  // Primary engine: WebCodecs H.264 + hybrid AAC-LC + mp4-muxer (strictly non-fragmented FastStart MP4)
+  // Primary engine:
+  // - Audio-only -> lightweight PCM capture + post-call MP3 (Chrome & Firefox)
+  // - Video -> lightweight 960x540@15fps H.264 + post-call AAC-LC FastStart MP4
   const h264Config = willRecordVideo
     ? await findSupportedH264VideoConfig(VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_FPS)
     : null;
 
-  if ((willRecordVideo && h264Config) || !willRecordVideo) {
+  if (!willRecordVideo || h264Config) {
     const started = await startWebCodecsMp4Session(willRecordVideo, h264Config, audioSources);
     if (started) {
       return getCallState();
     }
   }
 
-  // Fallback engine: MediaRecorder (used only on browsers without H.264 WebCodecs, e.g., Firefox)
+  // Fallback engine: MediaRecorder (used only on browsers without H.264 WebCodecs, e.g., Firefox video)
   const finalStream = new MediaStream();
   const mix = await createAudioMixBus(audioSources);
   if (mix) {
@@ -1552,9 +1764,15 @@ export async function startCallRecording(options?: { recordVideo?: boolean }): P
 
   if (willRecordVideo) {
     const comp = createDynamicVideoCompositeCanvas();
+    comp.renderFrame();
+    const renderTimer = window.setInterval(
+      () => comp.renderFrame(),
+      Math.max(33, Math.round(1000 / VIDEO_FPS))
+    );
     const stream = comp.canvas.captureStream(VIDEO_FPS);
     finalStream.addTrack(stream.getVideoTracks()[0]);
     cleanupResources.push(() => {
+      window.clearInterval(renderTimer);
       comp.cleanup();
       stream.getTracks().forEach((t) => t.stop());
     });
@@ -1606,7 +1824,46 @@ export async function startCallRecording(options?: { recordVideo?: boolean }): P
 
 export async function stopCallRecording(reason: 'manual' | 'call_ended' = 'manual'): Promise<void> {
   if (webCodecsSession) {
-    await stopWebCodecsMp4Session(webCodecsSession, reason);
+    const session = webCodecsSession;
+    session.stopping = true;
+    session.active = false;
+    webCodecsSession = null;
+
+    const startedAt = recordingStartedAt ?? Date.now();
+    const kind = session.hasVideo ? 'video' : 'audio';
+    const contactName = recordingContactName || 'Chamada WhatsApp';
+
+    if (session.videoTimer !== null) {
+      window.clearInterval(session.videoTimer);
+      session.videoTimer = null;
+    }
+    if (session.audioReaderCancel) {
+      try {
+        session.audioReaderCancel();
+      } catch {
+        // Ignore
+      }
+      session.audioReaderCancel = null;
+    }
+    session.canvasCleanup?.();
+    session.canvasCleanup = null;
+    session.audioCleanup?.();
+    session.audioCleanup = null;
+
+    recordingStartedAt = undefined;
+    recordedBytes = 0;
+    emitState();
+
+    emitEncodingProgress({
+      active: true,
+      stage: session.hasVideo ? 'Finalizando vídeo H.264...' : 'Preparando codificação MP3...',
+      percent: 4,
+      detail: 'A gravação foi encerrada. Processando arquivo...',
+      kind
+    });
+
+    // Run post-call encoding asynchronously so RPC returns immediately (never times out on Core i3)
+    void finalizeCapturedSession(session, startedAt, kind, contactName, reason);
     return;
   }
 

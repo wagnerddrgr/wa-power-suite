@@ -13,6 +13,11 @@ import {
   flushAacSession,
   initAacSession
 } from '../src/background/aacEncoderService';
+import {
+  encodeMp3Chunk,
+  flushMp3Session,
+  initMp3Session
+} from '../src/background/mp3EncoderService';
 
 function readTopLevelBoxTypes(bytes: Uint8Array): string[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -152,5 +157,57 @@ describe('aacAdts + mp4-muxer end-to-end', () => {
     expect(boxes[0]).toBe('ftyp');
     expect(boxes.indexOf('moov')).toBeLessThan(boxes.indexOf('mdat'));
     expect(boxes).not.toContain('moof');
+  });
+
+  it('encodes multi-slice PCM via background mp3EncoderService into valid MP3 with LAME Info/Xing header', async () => {
+    const sampleRate = 48000;
+    const totalSamples = sampleRate * 2; // 2 seconds
+    const pcmF32 = new Float32Array(totalSamples);
+    for (let i = 0; i < totalSamples; i++) {
+      pcmF32[i] = 0.25 * Math.sin((2 * Math.PI * 440 * i) / sampleRate);
+    }
+    const pcmI16 = float32ToInt16(pcmF32);
+    const mid = sampleRate;
+    const slice1 = pcmI16.subarray(0, mid);
+    const slice2 = pcmI16.subarray(mid);
+
+    const { sessionId } = await initMp3Session(sampleRate, 1, 96, totalSamples);
+    const b1 = await encodeMp3Chunk(
+      sessionId,
+      bytesToBase64(new Uint8Array(slice1.buffer, slice1.byteOffset, slice1.byteLength))
+    );
+    const b2 = await encodeMp3Chunk(
+      sessionId,
+      bytesToBase64(new Uint8Array(slice2.buffer, slice2.byteOffset, slice2.byteLength))
+    );
+    const flushed = await flushMp3Session(sessionId);
+
+    const parts: Uint8Array[] = [];
+    if (b1) parts.push(base64ToBytes(b1));
+    if (b2) parts.push(base64ToBytes(b2));
+    if (flushed.mp3Base64) parts.push(base64ToBytes(flushed.mp3Base64));
+
+    const totalLen = parts.reduce((sum, p) => sum + p.byteLength, 0);
+    const mp3 = new Uint8Array(totalLen);
+    let pos = 0;
+    for (const p of parts) {
+      mp3.set(p, pos);
+      pos += p.byteLength;
+    }
+
+    if (flushed.headBase64) {
+      const head = base64ToBytes(flushed.headBase64);
+      expect(head.byteLength).toBeGreaterThan(0);
+      expect(head.byteLength).toBeLessThanOrEqual(mp3.byteLength);
+      mp3.set(head, 0);
+    }
+
+    expect(mp3.byteLength).toBeGreaterThan(1000);
+    const hasMpegSync = mp3[0] === 0xff && (mp3[1] & 0xe0) === 0xe0;
+    const hasId3 = mp3[0] === 0x49 && mp3[1] === 0x44 && mp3[2] === 0x33;
+    expect(hasMpegSync || hasId3).toBe(true);
+
+    const headerAscii = new TextDecoder('latin1').decode(mp3.subarray(0, Math.min(mp3.byteLength, 512)));
+    expect(headerAscii.includes('Info') || headerAscii.includes('Xing')).toBe(true);
   });
 });

@@ -103,6 +103,14 @@ export interface CallStatePayload {
   contactName?: string;
 }
 
+export interface CallEncodingProgressPayload {
+  active: boolean;
+  stage: string;
+  percent: number;
+  detail?: string;
+  kind?: 'audio' | 'video';
+}
+
 export interface ExtensionSettings {
   privacy: PrivacySettings;
   customization: CustomizationSettings;

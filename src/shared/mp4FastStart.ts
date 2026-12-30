@@ -142,8 +142,11 @@ export function ensureMp4FastStart(input: Uint8Array): Uint8Array {
 export function pickCallRecordingExtension(
   mime: string,
   kind: 'audio' | 'video'
-): 'mp4' | 'm4a' | 'ogg' | 'webm' {
+): 'mp4' | 'mp3' | 'm4a' | 'ogg' | 'webm' {
   const m = String(mime || '').toLowerCase();
+  if (m.includes('mpeg') || m.includes('mp3')) {
+    return 'mp3';
+  }
   if (m.includes('mp4')) {
     return kind === 'video' ? 'mp4' : 'm4a';
   }

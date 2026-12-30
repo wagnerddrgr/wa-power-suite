@@ -94,6 +94,8 @@ describe('mp4FastStart', () => {
 
   it('picks WhatsApp-compatible file extensions', () => {
     expect(pickCallRecordingExtension('video/mp4;codecs=avc1,mp4a.40.2', 'video')).toBe('mp4');
+    expect(pickCallRecordingExtension('audio/mpeg', 'audio')).toBe('mp3');
+    expect(pickCallRecordingExtension('audio/mp3', 'audio')).toBe('mp3');
     expect(pickCallRecordingExtension('audio/mp4;codecs=mp4a.40.2', 'audio')).toBe('m4a');
     expect(pickCallRecordingExtension('audio/ogg;codecs=opus', 'audio')).toBe('ogg');
     expect(pickCallRecordingExtension('video/webm;codecs=vp8,opus', 'video')).toBe('webm');
