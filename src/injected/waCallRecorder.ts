@@ -25,8 +25,11 @@ type EmitFn = (event: string, payload: unknown) => void;
 const MAX_VAULT_BYTES = 40 * 1024 * 1024; // 40 MB max stored in IndexedDB; download still happens for larger files
 const END_CALL_DEBOUNCE_MS = 1800;
 const AUDIO_BITRATE = 96_000;
+const OPUS_CAPTURE_BITRATE = 64_000;
 const PCM_SLICE_SECONDS = 2;
 const STATE_EMIT_MIN_INTERVAL_MS = 900;
+const IS_FIREFOX =
+  typeof navigator !== 'undefined' && /Firefox\//i.test(navigator.userAgent);
 
 let emitRef: EmitFn | null = null;
 let installed = false;
@@ -93,6 +96,10 @@ interface WebCodecsSession {
   frameIdx: number;
   videoChunks: EncodedChunkEntry[];
   videoBytes: number;
+  audioRecorder: MediaRecorder | null;
+  audioOpusChunks: Blob[];
+  audioOpusMime: string;
+  audioBytes: number;
   pcmChunks: Int16Array[];
   pcmSamples: number;
   audioReaderCancel: (() => void) | null;
@@ -385,6 +392,99 @@ function trackSetFor(isRemote: boolean, kind: string): Set<MediaStreamTrack> | n
   return null;
 }
 
+function pickOpusAudioRecorderMime(): string | null {
+  if (typeof MediaRecorder === 'undefined') return null;
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/ogg;codecs=opus',
+    'audio/webm',
+    'audio/ogg'
+  ];
+  for (const mime of candidates) {
+    try {
+      if (MediaRecorder.isTypeSupported(mime)) return mime;
+    } catch {
+      // Ignore
+    }
+  }
+  return null;
+}
+
+function createPlaybackAudioContext(): AudioContext {
+  try {
+    return new AudioContext({ latencyHint: 'playback' });
+  } catch {
+    return new AudioContext();
+  }
+}
+
+async function decodeAudioBlobToMonoInt16(
+  blob: Blob
+): Promise<{ pcm: Int16Array; sampleRate: number }> {
+  const ab = await blob.arrayBuffer();
+  const ctx = createPlaybackAudioContext();
+  (ctx as any).__wapInternal = true;
+  try {
+    const decoded = await ctx.decodeAudioData(ab);
+    const nFrames = decoded.length;
+    const nCh = Math.max(1, decoded.numberOfChannels || 1);
+    let mono: Float32Array;
+    if (nCh === 1) {
+      mono = decoded.getChannelData(0);
+    } else {
+      mono = new Float32Array(nFrames);
+      for (let c = 0; c < nCh; c++) {
+        const ch = decoded.getChannelData(c);
+        for (let i = 0; i < nFrames; i++) {
+          mono[i] += ch[i];
+        }
+      }
+      for (let i = 0; i < nFrames; i++) {
+        mono[i] /= nCh;
+      }
+    }
+    return { pcm: float32ToInt16(mono), sampleRate: decoded.sampleRate };
+  } finally {
+    ctx.close().catch(() => {});
+  }
+}
+
+function stopMediaRecorderAsync(rec: MediaRecorder, timeoutMs = 2500): Promise<void> {
+  if (rec.state === 'inactive') return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const timer = window.setTimeout(finish, timeoutMs);
+    const prevOnStop = rec.onstop;
+    rec.onstop = function (ev) {
+      window.clearTimeout(timer);
+      if (typeof prevOnStop === 'function') {
+        try {
+          prevOnStop.call(rec, ev);
+        } catch {
+          // Ignore
+        }
+      }
+      finish();
+    };
+    try {
+      rec.requestData();
+    } catch {
+      // Ignore
+    }
+    try {
+      rec.stop();
+    } catch {
+      window.clearTimeout(timer);
+      finish();
+    }
+  });
+}
+
 function connectTrackToActiveMix(track: MediaStreamTrack, isRemote: boolean): void {
   if (!activeAudioMix || track.kind !== 'audio' || track.readyState !== 'live') return;
   if (activeAudioMix.connectedTrackIds.has(track.id)) return;
@@ -392,10 +492,10 @@ function connectTrackToActiveMix(track: MediaStreamTrack, isRemote: boolean): vo
 
   try {
     // Share ONE MediaStream instance between the hidden <audio> sink and createMediaStreamSource
-    // (Chromium bug 933677 workaround for remote WebRTC audio tracks)
+    // (Chromium bug 933677 workaround — skipped on Firefox to avoid extra audio sinks)
     const ms = new MediaStream([track]);
     const isTapTrack = webAudioTapTracks.has(track);
-    if (isRemote && !isTapTrack) {
+    if (isRemote && !isTapTrack && !IS_FIREFOX) {
       const sink = document.createElement('audio');
       sink.muted = true;
       sink.autoplay = true;
@@ -1275,7 +1375,7 @@ async function createAudioMixBus(
   let keepAliveSource: ConstantSourceNode | null = null;
 
   try {
-    audioCtx = new AudioContext();
+    audioCtx = createPlaybackAudioContext();
     (audioCtx as any).__wapInternal = true;
     if (audioCtx.state === 'suspended') {
       await Promise.race([
@@ -1454,6 +1554,10 @@ async function startWebCodecsMp4Session(
     frameIdx: 0,
     videoChunks: [],
     videoBytes: 0,
+    audioRecorder: null,
+    audioOpusChunks: [],
+    audioOpusMime: '',
+    audioBytes: 0,
     pcmChunks: [],
     pcmSamples: 0,
     audioReaderCancel: null,
@@ -1462,81 +1566,73 @@ async function startWebCodecsMp4Session(
   };
 
   const updateEstimatedBytes = () => {
-    recordedBytes =
-      session.videoBytes + Math.round((session.pcmSamples / session.sampleRate) * (AUDIO_BITRATE / 8));
+    const pcmEst = Math.round((session.pcmSamples / session.sampleRate) * (AUDIO_BITRATE / 8));
+    recordedBytes = session.videoBytes + session.audioBytes + pcmEst;
     emitStateThrottled();
   };
 
-  // 1) Lightweight audio capture ONLY (zero audio encoding during the call for Core i3 smoothness)
+  // 1) Ultra-lightweight native audio capture during the call:
+  //    MediaRecorder Opus directly from mix.dest.stream (zero ScriptProcessorNode, zero AudioContext.destination,
+  //    zero MediaStreamTrackProcessor JS callbacks). Decoded & converted to MP3/AAC post-call.
   if (mix) {
-    const audioTrack = mix.dest.stream.getAudioTracks()[0];
-    if (audioTrack) {
-      const TrackProcessorCtor = (window as any).MediaStreamTrackProcessor;
-      if (typeof TrackProcessorCtor === 'function') {
+    const opusMime = pickOpusAudioRecorderMime();
+    if (opusMime) {
+      try {
+        let audioRec: MediaRecorder;
         try {
-          const processor = new TrackProcessorCtor({ track: audioTrack });
-          const reader = processor.readable.getReader();
-          let cancelled = false;
-          session.audioReaderCancel = () => {
-            cancelled = true;
-            reader.cancel().catch(() => {});
-          };
-
-          (async () => {
-            while (!cancelled && session.active && !session.stopping) {
-              const { value, done } = await reader.read();
-              if (done || !value) break;
-              try {
-                const f32 = extractMonoFloat32(value);
-                const i16 = float32ToInt16(f32);
-                session.pcmChunks.push(i16);
-                session.pcmSamples += i16.length;
-                updateEstimatedBytes();
-              } catch {
-                // Ignore single frame errors
-              } finally {
-                value.close();
-              }
-            }
-          })().catch(() => {});
+          audioRec = new MediaRecorder(mix.dest.stream, {
+            mimeType: opusMime,
+            audioBitsPerSecond: OPUS_CAPTURE_BITRATE
+          });
         } catch {
-          // Fall through to ScriptProcessorNode below
-          session.audioReaderCancel = null;
+          audioRec = new MediaRecorder(mix.dest.stream, { mimeType: opusMime });
         }
-      }
-
-      if (!session.audioReaderCancel) {
-        // ScriptProcessorNode fallback (works in Firefox and older Chromium) — 8192 halves main-thread wakeups
-        try {
-          const proc = mix.audioCtx.createScriptProcessor(8192, 1, 1);
-          const muteGain = mix.audioCtx.createGain();
-          muteGain.gain.value = 0;
-          const mixSource = mix.audioCtx.createMediaStreamSource(mix.dest.stream);
-
-          proc.onaudioprocess = (ev) => {
-            if (!session.active || session.stopping) return;
-            const ch0 = ev.inputBuffer.getChannelData(0);
-            const i16 = float32ToInt16(ch0);
-            session.pcmChunks.push(i16);
-            session.pcmSamples += i16.length;
+        session.audioOpusMime = audioRec.mimeType || opusMime;
+        audioRec.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) {
+            session.audioOpusChunks.push(ev.data);
+            session.audioBytes += ev.data.size;
             updateEstimatedBytes();
-          };
+          }
+        };
+        audioRec.start(2500);
+        session.audioRecorder = audioRec;
+      } catch {
+        session.audioRecorder = null;
+      }
+    }
 
-          mixSource.connect(proc);
-          proc.connect(muteGain);
-          muteGain.connect(mix.audioCtx.destination);
-          mix.nodes.push(mixSource, proc, muteGain);
-          session.audioReaderCancel = () => {
-            proc.onaudioprocess = null;
-          };
-        } catch {
-          // Ignore fallback errors
-        }
+    // Fallback ONLY if browser does not support MediaRecorder Opus audio capture
+    if (!session.audioRecorder) {
+      try {
+        const proc = mix.audioCtx.createScriptProcessor(8192, 1, 1);
+        const muteGain = mix.audioCtx.createGain();
+        muteGain.gain.value = 0;
+        const mixSource = mix.audioCtx.createMediaStreamSource(mix.dest.stream);
+
+        proc.onaudioprocess = (ev) => {
+          if (!session.active || session.stopping) return;
+          const ch0 = ev.inputBuffer.getChannelData(0);
+          const i16 = float32ToInt16(ch0);
+          session.pcmChunks.push(i16);
+          session.pcmSamples += i16.length;
+          updateEstimatedBytes();
+        };
+
+        mixSource.connect(proc);
+        proc.connect(muteGain);
+        muteGain.connect(mix.audioCtx.destination);
+        mix.nodes.push(mixSource, proc, muteGain);
+        session.audioReaderCancel = () => {
+          proc.onaudioprocess = null;
+        };
+      } catch {
+        // Ignore fallback errors
       }
     }
   }
 
-  // 2) Adaptive lightweight on-demand H.264 video capture (no rAF loop, no shadowBlur, no ctx.clip)
+  // 2) Adaptive lightweight on-demand H.264 video capture (cooperative setTimeout pacing, no rAF/clip/shadowBlur)
   if (session.hasVideo && h264Config) {
     const comp = createDynamicVideoCompositeCanvas(profile.width, profile.height);
     session.canvasCleanup = comp.cleanup;
@@ -1565,43 +1661,46 @@ async function startWebCodecsMp4Session(
     videoEncoder.configure(h264Config);
     session.videoEncoder = videoEncoder;
 
-    const intervalMs = Math.max(33, Math.round(1000 / profile.fps));
-    let skipNextTicks = 0;
-    session.videoTimer = window.setInterval(() => {
+    const intervalMs = Math.max(40, Math.round(1000 / profile.fps));
+    const scheduleNextVideoFrame = (delayMs: number) => {
       if (!session.active || session.stopping || !session.videoEncoder) return;
-      if (session.videoEncoder.state !== 'configured') return;
-      if (skipNextTicks > 0) {
-        skipNextTicks -= 1;
-        return;
-      }
-      // Strict backpressure so recording never starves WhatsApp's live WebRTC call on Core i3
-      if (session.videoEncoder.encodeQueueSize >= profile.maxEncodeQueue) return;
+      session.videoTimer = window.setTimeout(() => {
+        session.videoTimer = null;
+        if (!session.active || session.stopping || !session.videoEncoder) return;
+        if (session.videoEncoder.state !== 'configured') return;
+        if (session.videoEncoder.encodeQueueSize >= profile.maxEncodeQueue) {
+          scheduleNextVideoFrame(intervalMs);
+          return;
+        }
 
-      const t0 = performance.now();
-      comp.renderFrame();
+        const t0 = performance.now();
+        comp.renderFrame();
 
-      const rawTsUs = Math.round((t0 - session.startPerfMs) * 1000);
-      const tsUs = Math.max(session.lastVideoTsUs + 1000, rawTsUs);
-      session.lastVideoTsUs = tsUs;
+        const rawTsUs = Math.round((t0 - session.startPerfMs) * 1000);
+        const tsUs = Math.max(session.lastVideoTsUs + 1000, rawTsUs);
+        session.lastVideoTsUs = tsUs;
 
-      let vf: VideoFrame | null = null;
-      try {
-        vf = new VideoFrame(comp.canvas, {
-          timestamp: tsUs,
-          duration: frameDurationUs
-        });
-        const keyFrame = session.frameIdx % (profile.fps * profile.keyframeIntervalSec) === 0;
-        session.videoEncoder.encode(vf, { keyFrame });
-        session.frameIdx += 1;
-      } catch {
-        // Ignore single frame errors
-      } finally {
-        vf?.close();
-      }
-      if (performance.now() - t0 > 28) {
-        skipNextTicks = 1;
-      }
-    }, intervalMs);
+        let vf: VideoFrame | null = null;
+        try {
+          vf = new VideoFrame(comp.canvas, {
+            timestamp: tsUs,
+            duration: frameDurationUs
+          });
+          const keyFrame = session.frameIdx % (profile.fps * profile.keyframeIntervalSec) === 0;
+          session.videoEncoder.encode(vf, { keyFrame });
+          session.frameIdx += 1;
+        } catch {
+          // Ignore single frame errors
+        } finally {
+          vf?.close();
+        }
+
+        const cost = performance.now() - t0;
+        const nextDelay = Math.max(intervalMs, Math.min(350, Math.round(cost * 3.5)));
+        scheduleNextVideoFrame(nextDelay);
+      }, delayMs);
+    };
+    scheduleNextVideoFrame(intervalMs);
   }
 
   webCodecsSession = session;
@@ -1619,10 +1718,50 @@ async function finalizeCapturedSession(
   startedAt: number,
   kind: 'audio' | 'video',
   contactName: string,
-  reason: 'manual' | 'call_ended'
+  reason: 'manual' | 'call_ended',
+  audioStopPromise: Promise<void> | null
 ): Promise<void> {
   let finishedCleanly = false;
   try {
+    // Wait for native Opus MediaRecorder to flush final bytes, then release AudioContext immediately
+    if (audioStopPromise) {
+      await audioStopPromise;
+    }
+    session.audioCleanup?.();
+    session.audioCleanup = null;
+
+    // Decode captured Opus blob into mono Int16 PCM post-call (native C++ decodeAudioData)
+    if (session.audioOpusChunks.length > 0) {
+      emitEncodingProgress({
+        active: true,
+        stage: 'Decodificando áudio capturado...',
+        percent: 8,
+        kind
+      });
+      await yieldToUi();
+      try {
+        const mime = session.audioOpusMime || 'audio/webm';
+        const opusBlob = new Blob(session.audioOpusChunks, { type: mime });
+        session.audioOpusChunks = [];
+        if (opusBlob.size > 0) {
+          const decoded = await decodeAudioBlobToMonoInt16(opusBlob);
+          session.pcmChunks = [decoded.pcm];
+          session.pcmSamples = decoded.pcm.length;
+          session.sampleRate = decoded.sampleRate;
+        }
+      } catch (err) {
+        session.audioOpusChunks = [];
+        if (!session.hasVideo) {
+          throw new Error(
+            `Falha ao decodificar áudio capturado: ${err instanceof Error ? err.message : String(err)}`
+          );
+        }
+        emitRef?.('call:recording_error', {
+          message: `Aviso: falha ao decodificar áudio da chamada (${err instanceof Error ? err.message : String(err)}).`
+        });
+      }
+    }
+
     // AUDIO-ONLY CALL -> MP3 (audio/mpeg)
     if (!session.hasVideo) {
       const pcmChunks = session.pcmChunks;
@@ -1895,14 +2034,47 @@ export async function startCallRecording(options?: { recordVideo?: boolean }): P
   if (willRecordVideo) {
     const comp = createDynamicVideoCompositeCanvas(profile.width, profile.height);
     comp.renderFrame();
-    const renderTimer = window.setInterval(
-      () => comp.renderFrame(),
-      Math.max(50, Math.round(1000 / profile.fps))
-    );
-    const stream = comp.canvas.captureStream(profile.fps);
+    const intervalMs = Math.max(50, Math.round(1000 / profile.fps));
+    let stopped = false;
+    let renderTimer: number | null = null;
+
+    let stream: MediaStream;
+    let manualRequestFrame: (() => void) | null = null;
+    try {
+      const zeroStream = comp.canvas.captureStream(0);
+      const vTrack = zeroStream.getVideoTracks()[0] as MediaStreamTrack & {
+        requestFrame?: () => void;
+      };
+      if (vTrack && typeof vTrack.requestFrame === 'function') {
+        stream = zeroStream;
+        manualRequestFrame = () => vTrack.requestFrame!();
+      } else {
+        zeroStream.getTracks().forEach((t) => t.stop());
+        stream = comp.canvas.captureStream(profile.fps);
+      }
+    } catch {
+      stream = comp.canvas.captureStream(profile.fps);
+    }
+
+    const scheduleRender = (delayMs: number) => {
+      if (stopped) return;
+      renderTimer = window.setTimeout(() => {
+        renderTimer = null;
+        if (stopped) return;
+        const t0 = performance.now();
+        comp.renderFrame();
+        manualRequestFrame?.();
+        const cost = performance.now() - t0;
+        scheduleRender(Math.max(intervalMs, Math.min(350, Math.round(cost * 3.5))));
+      }, delayMs);
+    };
+    manualRequestFrame?.();
+    scheduleRender(intervalMs);
+
     finalStream.addTrack(stream.getVideoTracks()[0]);
     cleanupResources.push(() => {
-      window.clearInterval(renderTimer);
+      stopped = true;
+      if (renderTimer !== null) window.clearTimeout(renderTimer);
       comp.cleanup();
       stream.getTracks().forEach((t) => t.stop());
     });
@@ -1964,7 +2136,7 @@ export async function stopCallRecording(reason: 'manual' | 'call_ended' = 'manua
     const contactName = recordingContactName || 'Chamada WhatsApp';
 
     if (session.videoTimer !== null) {
-      window.clearInterval(session.videoTimer);
+      window.clearTimeout(session.videoTimer);
       session.videoTimer = null;
     }
     if (session.audioReaderCancel) {
@@ -1977,8 +2149,16 @@ export async function stopCallRecording(reason: 'manual' | 'call_ended' = 'manua
     }
     session.canvasCleanup?.();
     session.canvasCleanup = null;
-    session.audioCleanup?.();
-    session.audioCleanup = null;
+
+    let audioStopPromise: Promise<void> | null = null;
+    if (session.audioRecorder && session.audioRecorder.state !== 'inactive') {
+      audioStopPromise = stopMediaRecorderAsync(session.audioRecorder, 2500);
+      session.audioRecorder = null;
+    } else {
+      session.audioRecorder = null;
+      session.audioCleanup?.();
+      session.audioCleanup = null;
+    }
 
     recordingStartedAt = undefined;
     recordedBytes = 0;
@@ -1992,8 +2172,8 @@ export async function stopCallRecording(reason: 'manual' | 'call_ended' = 'manua
       kind
     });
 
-    // Run post-call encoding asynchronously so RPC returns immediately (never times out on Core i3)
-    void finalizeCapturedSession(session, startedAt, kind, contactName, reason);
+    // Run post-call decoding + encoding asynchronously so RPC returns immediately (never times out on Core i3)
+    void finalizeCapturedSession(session, startedAt, kind, contactName, reason, audioStopPromise);
     return;
   }
 

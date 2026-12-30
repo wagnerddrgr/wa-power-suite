@@ -6,19 +6,34 @@ import {
 } from '@shared/callRecorderUtils';
 
 describe('callRecorderUtils', () => {
-  it('selects eco 360p@10fps profile for Core i3 (<=4 threads) and explicit eco mode', () => {
-    const autoI3 = resolveVideoEncodingProfile('auto', 4);
-    expect(autoI3.mode).toBe('eco');
-    expect(autoI3.width).toBe(640);
-    expect(autoI3.height).toBe(360);
-    expect(autoI3.fps).toBe(10);
-    expect(autoI3.maxEncodeQueue).toBe(1);
+  it('selects eco 360p@10fps profile for Core i3 (<=8 threads), ultra_eco 288p@8fps and standard 540p@15fps', () => {
+    const autoI3Dual = resolveVideoEncodingProfile('auto', 4);
+    expect(autoI3Dual.mode).toBe('eco');
+    expect(autoI3Dual.width).toBe(640);
+    expect(autoI3Dual.height).toBe(360);
+    expect(autoI3Dual.fps).toBe(10);
+    expect(autoI3Dual.maxEncodeQueue).toBe(1);
 
-    const autoI7 = resolveVideoEncodingProfile('auto', 8);
-    expect(autoI7.mode).toBe('standard');
-    expect(autoI7.width).toBe(960);
-    expect(autoI7.height).toBe(540);
-    expect(autoI7.fps).toBe(15);
+    const autoI3Quad = resolveVideoEncodingProfile('auto', 8);
+    expect(autoI3Quad.mode).toBe('eco');
+    expect(autoI3Quad.width).toBe(640);
+    expect(autoI3Quad.height).toBe(360);
+    expect(autoI3Quad.fps).toBe(10);
+    expect(autoI3Quad.bitrate).toBe(360_000);
+
+    const autoDesktop = resolveVideoEncodingProfile('auto', 12);
+    expect(autoDesktop.mode).toBe('standard');
+    expect(autoDesktop.width).toBe(960);
+    expect(autoDesktop.height).toBe(540);
+    expect(autoDesktop.fps).toBe(15);
+
+    const ultraEco = resolveVideoEncodingProfile('ultra_eco', 12);
+    expect(ultraEco.mode).toBe('ultra_eco');
+    expect(ultraEco.width).toBe(512);
+    expect(ultraEco.height).toBe(288);
+    expect(ultraEco.fps).toBe(8);
+    expect(ultraEco.bitrate).toBe(240_000);
+    expect(ultraEco.maxEncodeQueue).toBe(1);
 
     expect(resolveVideoEncodingProfile('eco', 12).mode).toBe('eco');
     expect(resolveVideoEncodingProfile('standard', 2).mode).toBe('standard');

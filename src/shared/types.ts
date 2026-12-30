@@ -74,7 +74,7 @@ export interface UpdateConfig {
   checkIntervalHours: number;
 }
 
-export type CallVideoQuality = 'auto' | 'eco' | 'standard';
+export type CallVideoQuality = 'auto' | 'ultra_eco' | 'eco' | 'standard';
 
 export interface CallRecordingSettings {
   enabled: boolean;

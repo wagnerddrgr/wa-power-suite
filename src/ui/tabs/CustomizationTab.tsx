@@ -288,13 +288,14 @@ export function CustomizationTab({ settings, onUpdate, onOpenCallRecordings }: P
                   ...s,
                   callRecording: {
                     ...s.callRecording,
-                    videoQuality: e.target.value as 'auto' | 'eco' | 'standard'
+                    videoQuality: e.target.value as 'auto' | 'ultra_eco' | 'eco' | 'standard'
                   }
                 }))
               }
             >
-              <option value="auto">Automático (Econômico em PCs ≤4 threads como Core i3)</option>
-              <option value="eco">Econômico — 360p 10 FPS (menor uso de CPU)</option>
+              <option value="auto">Automático (Econômico em PCs até 8 threads, ex.: Core i3)</option>
+              <option value="ultra_eco">Ultra Econômico — 288p 8 FPS (máxima leveza de CPU)</option>
+              <option value="eco">Econômico — 360p 10 FPS (baixo uso de CPU)</option>
               <option value="standard">Padrão — 540p 15 FPS (maior nitidez)</option>
             </select>
           </div>

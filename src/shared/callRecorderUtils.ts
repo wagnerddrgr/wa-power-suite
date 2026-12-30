@@ -1,7 +1,7 @@
 import type { CallVideoQuality } from './types';
 
 export interface VideoEncodingProfile {
-  mode: 'eco' | 'standard';
+  mode: 'ultra_eco' | 'eco' | 'standard';
   width: number;
   height: number;
   fps: number;
@@ -14,14 +14,25 @@ export function resolveVideoEncodingProfile(
   quality: CallVideoQuality = 'auto',
   hardwareConcurrency = 4
 ): VideoEncodingProfile {
-  const isEco = quality === 'eco' || (quality === 'auto' && hardwareConcurrency <= 4);
+  if (quality === 'ultra_eco') {
+    return {
+      mode: 'ultra_eco',
+      width: 512,
+      height: 288,
+      fps: 8,
+      bitrate: 240_000,
+      keyframeIntervalSec: 8,
+      maxEncodeQueue: 1
+    };
+  }
+  const isEco = quality === 'eco' || (quality === 'auto' && hardwareConcurrency <= 8);
   if (isEco) {
     return {
       mode: 'eco',
       width: 640,
       height: 360,
       fps: 10,
-      bitrate: 380_000,
+      bitrate: 360_000,
       keyframeIntervalSec: 6,
       maxEncodeQueue: 1
     };
